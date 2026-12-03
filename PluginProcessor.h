@@ -1,69 +1,43 @@
-#include "PluginProcessor.h"
-#include "PluginEditor.h"
+#pragma once
+#include <JuceHeader.h>
+#include <array>
+#include <atomic>
 
-BlessMiniAudioProcessor::BlessMiniAudioProcessor()
-    : AudioProcessor (BusesProperties()
-                      .withInput  ("Input",  juce::AudioChannelSet::stereo(), true)
-                      .withOutput ("Output", juce::AudioChannelSet::stereo(), true))
+class BlessMiniAudioProcessor : public juce::AudioProcessor
 {
-    for (auto& s : waveform)
-        s.store (0.0f);
-}
+public:
+    BlessMiniAudioProcessor();
+    ~BlessMiniAudioProcessor() override = default;
 
-void BlessMiniAudioProcessor::prepareToPlay (double, int)
-{
-    lowPassState = 0.0f;
-}
+    void prepareToPlay (double sampleRate, int samplesPerBlock) override;
+    void releaseResources() override {}
+    void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
 
-void BlessMiniAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
-{
-    juce::ScopedNoDenormals noDenormals;
-    auto totalNumInputChannels  = getTotalNumInputChannels();
-    auto totalNumOutputChannels = getTotalNumOutputChannels();
+    juce::AudioProcessorEditor* createEditor() override;
+    bool hasEditor() const override { return true; }
 
-    for (auto i = totalNumInputChannels; i < totalNumOutputChannels; ++i)
-        buffer.clear (i, 0, buffer.getNumSamples());
+    const juce::String getName() const override { return "blessmini"; }
+    bool acceptsMidi() const override { return false; }
+    bool producesMidi() const override { return false; }
+    double getTailLengthSeconds() const override { return 0.0; }
 
-    const int numSamples = buffer.getNumSamples();
-    if (numSamples == 0 || totalNumInputChannels == 0)
-        return;
+    int getNumPrograms() override { return 1; }
+    int getCurrentProgram() override { return 0; }
+    void setCurrentProgram (int) override {}
+    const juce::String getProgramName (int) override { return {}; }
+    void changeProgramName (int, const juce::String&) override {}
 
-    const float* left  = buffer.getReadPointer (0);
-    const float* right = totalNumInputChannels > 1 ? buffer.getReadPointer (1) : left;
+    void getStateInformation (juce::MemoryBlock&) override {}
+    void setStateInformation (const void*, int) override {}
 
-    float lowAcc = 0.0f;
-    float highAcc = 0.0f;
+    static constexpr int scopeSize = 256;
+    std::array<std::atomic<float>, scopeSize> waveform {};
+    std::atomic<float> lowEnergy { 0.0f };
+    std::atomic<float> highEnergy { 0.0f };
 
-    for (int i = 0; i < numSamples; ++i)
-    {
-        float mono = 0.5f * (left[i] + right[i]);
+private:
+    float lowPassState = 0.0f;
+    int writeIndex = 0;
 
-        lowPassState += 0.05f * (mono - lowPassState);
-        float highPass = mono - lowPassState;
-
-        lowAcc  += lowPassState * lowPassState;
-        highAcc += highPass * highPass;
-
-        if (i % 2 == 0)
-        {
-            waveform[writeIndex].store (mono, std::memory_order_relaxed);
-            writeIndex = (writeIndex + 1) % scopeSize;
-        }
-    }
-
-    float rmsLow  = std::sqrt (lowAcc / (float) numSamples);
-    float rmsHigh = std::sqrt (highAcc / (float) numSamples);
-
-    lowEnergy.store  (std::max (rmsLow,  lowEnergy.load()  * 0.85f));
-    highEnergy.store (std::max (rmsHigh, highEnergy.load() * 0.85f));
-}
-
-juce::AudioProcessorEditor* BlessMiniAudioProcessor::createEditor()
-{
-    return new BlessMiniAudioProcessorEditor (*this);
-}
-
-juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
-{
-    return new BlessMiniAudioProcessor();
-}
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (BlessMiniAudioProcessor)
+};
