@@ -108,27 +108,27 @@ juce::Colour BlessMiniAudioProcessorEditor::getStyleColour (int styleIdx, int va
 {
     switch (styleIdx)
     {
-        case 0: // 01 CORE - кибер-мята и неон
+        case 0:
             return variant == 0 ? juce::Colour::fromRGB (0, 255, 170)
                  : variant == 1 ? juce::Colour::fromRGB (0, 185, 255)
                                 : juce::Colour::fromRGB (255, 255, 255);
-        case 1: // 02 RAIN - матричный зеленый / лайм
+        case 1:
             return variant == 0 ? juce::Colour::fromRGB (60, 255, 90)
                  : variant == 1 ? juce::Colour::fromRGB (20, 170, 60)
                                 : juce::Colour::fromRGB (200, 255, 200);
-        case 2: // 03 ORBIT - синтвейв маджента / оранж
+        case 2:
             return variant == 0 ? juce::Colour::fromRGB (255, 55, 150)
                  : variant == 1 ? juce::Colour::fromRGB (255, 165, 40)
                                 : juce::Colour::fromRGB (130, 80, 255);
-        case 3: // 04 WAVE - электрик синий / голубой
+        case 3:
             return variant == 0 ? juce::Colour::fromRGB (50, 150, 255)
                  : variant == 1 ? juce::Colour::fromRGB (120, 230, 255)
                                 : juce::Colour::fromRGB (255, 230, 80);
-        case 4: // 05 VORTEX - фиолетовый / ультрафиолет
+        case 4:
             return variant == 0 ? juce::Colour::fromRGB (185, 75, 255)
                  : variant == 1 ? juce::Colour::fromRGB (255, 90, 200)
                                 : juce::Colour::fromRGB (90, 240, 255);
-        default: // 06 GLITCH - красный / тревожный белый
+        default:
             return variant == 0 ? juce::Colour::fromRGB (255, 45, 75)
                  : variant == 1 ? juce::Colour::fromRGB (0, 245, 255)
                                 : juce::Colour::fromRGB (255, 255, 255);
@@ -185,14 +185,12 @@ void BlessMiniAudioProcessorEditor::timerCallback()
     float cx = bounds.getCentreX();
     float cy = topOffset + (bounds.getHeight() - topOffset - bottomOffset) * 0.5f;
 
-    // Детектор ударов (транзиентов) для откалывания кубов
     float lowDelta = low - prevLow;
     float highDelta = high - prevHigh;
 
     if (lowDelta > 0.12f && low > 0.25f)
-    {
         spawnFragments (cx, cy, static_cast<int> (12 + low * 18), 1.0f + low, 0);
-    }
+
     if (highDelta > 0.14f && high > 0.22f)
     {
         float rx = cx + (rng.nextFloat() - 0.5f) * 90.0f;
@@ -203,12 +201,11 @@ void BlessMiniAudioProcessorEditor::timerCallback()
     prevLow = low;
     prevHigh = high;
 
-    // Физика осколков кубов
     for (auto it = fragments.begin(); it != fragments.end();)
     {
         it->x += it->vx;
         it->y += it->vy;
-        it->vy += 0.14f; // гравитация падения пикселей
+        it->vy += 0.14f;
         it->vx *= 0.97f;
         it->life -= 0.025f;
 
@@ -228,7 +225,6 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
 
     if (! isMiniMode)
     {
-        // Панель управления снизу
         g.setColour (juce::Colour::fromRGB (18, 20, 28));
         g.fillRect (0.0f, bounds.getHeight() - 88.0f, bounds.getWidth(), 88.0f);
         g.setColour (juce::Colour::fromRGB (35, 39, 54));
@@ -247,7 +243,6 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
     float cy = topOffset + visH * 0.5f;
     float scale = isMiniMode ? 0.55f : 1.0f;
 
-    // Фоновая пиксельная сетка
     g.setColour (juce::Colour::fromRGB (22, 25, 34));
     int gridStep = px * 4;
     for (int x = 0; x < bounds.getWidth(); x += gridStep)
@@ -255,12 +250,11 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
     for (int y = static_cast<int> (topOffset); y < topOffset + visH; y += gridStep)
         g.drawHorizontalLine (y, 0.0f, bounds.getWidth());
 
-    // Отрисовка выбранного стиля (1 из 6)
     juce::Colour cMain = getStyleColour (currentStyle, 0);
     juce::Colour cSub  = getStyleColour (currentStyle, 1);
     juce::Colour cPeak = getStyleColour (currentStyle, 2);
 
-    if (currentStyle == 0) // 01 CORE: разрушающийся центральный куб
+    if (currentStyle == 0)
     {
         float cubeSize = (54.0f + low * 75.0f) * scale;
         int blocks = 6;
@@ -281,7 +275,7 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
             }
         }
     }
-    else if (currentStyle == 1) // 02 RAIN: падающие колонки блоков по волне
+    else if (currentStyle == 1)
     {
         int cols = isMiniMode ? 12 : 20;
         float colW = bounds.getWidth() / cols;
@@ -298,7 +292,7 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
             }
         }
     }
-    else if (currentStyle == 2) // 03 ORBIT: орбита из вращающихся кубов
+    else if (currentStyle == 2)
     {
         int count = 16;
         float radius = (48.0f + low * 55.0f) * scale;
@@ -312,7 +306,7 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
             drawPixelRect (g, bx, by, (10.0f + high * 12.0f) * scale, px, i % 2 == 0 ? cMain : cSub);
         }
     }
-    else if (currentStyle == 3) // 04 WAVE: зеркальная пиксельная волна мелодии
+    else if (currentStyle == 3)
     {
         int points = isMiniMode ? 24 : 44;
         float stepX = bounds.getWidth() / points;
@@ -326,7 +320,7 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
             drawPixelRect (g, bx, cy + h - px, stepX * 0.75f, px, cSub);
         }
     }
-    else if (currentStyle == 4) // 05 VORTEX: спираль распадающихся пикселей
+    else if (currentStyle == 4)
     {
         int arms = 28;
         for (int i = 0; i < arms; ++i)
@@ -339,7 +333,7 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
             drawPixelRect (g, bx, by, (6.0f + high * 14.0f * (1.0f - frac)) * scale, px, frac > 0.7f ? cPeak : cMain);
         }
     }
-    else // 06 GLITCH: разрушающаяся матрица со сдвигами
+    else
     {
         int rows = 10;
         float rowH = visH / rows;
@@ -352,14 +346,12 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
         }
     }
 
-    // Отрисовка разлетающихся осколков кубов поверх сцены
     for (const auto& f : fragments)
     {
         juce::Colour col = getStyleColour (currentStyle, f.colorType).withAlpha (juce::jlimit (0.0f, 1.0f, f.life));
         drawPixelRect (g, f.x, f.y, f.size * f.life, px, col);
     }
 
-    // Пиксельный заголовок в углу
     if (! isMiniMode)
     {
         g.setColour (juce::Colours::white.withAlpha (0.45f));
