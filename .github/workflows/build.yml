@@ -1,0 +1,31 @@
+name: Build blessmini VST3
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download JUCE
+        run: |
+          curl -L https://github.com/juce-framework/JUCE/releases/download/8.0.4/juce-8.0.4-windows.zip -o juce.zip
+          7z x juce.zip -oJUCE_extracted
+          mv JUCE_extracted/JUCE ./JUCE
+
+      - name: Configure CMake
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build VST3
+        run: cmake --build build --config Release
+
+      - name: Upload VST3 Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: blessmini-vst3
+          path: build/blessmini_artefacts/Release/VST3/blessmini.vst3
