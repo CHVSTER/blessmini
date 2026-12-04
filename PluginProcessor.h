@@ -30,12 +30,13 @@ public:
     void getStateInformation (juce::MemoryBlock& destData) override;
     void setStateInformation (const void* data, int sizeInBytes) override;
 
+    static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
+    juce::AudioProcessorValueTreeState apvts;
+
     std::atomic<int> activeMode { 0 };
-    std::atomic<float> paramVolume   { 1.0f };
-    std::atomic<float> paramReverb   { 0.25f };
-    std::atomic<float> paramPitch    { 0.0f };
-    std::atomic<float> paramModeSpec { 0.35f };
     std::atomic<float> collisionTimePulse { 0.0f };
+    juce::String customWallText { "BLESSOUT" };
+    int wallBulletColorMode { 0 }; // 0 = White, 1 = Red
 
     std::atomic<float> lowEnergy  { 0.0f };
     std::atomic<float> highEnergy { 0.0f };
