@@ -4,7 +4,7 @@
 #include <vector>
 #include <array>
 
-class Y2KLiquidLookAndFeel : public juce::LookAndFeel_V4
+class MonochromeCalligraphyLookAndFeel : public juce::LookAndFeel_V4
 {
 public:
     void drawRotarySlider (juce::Graphics& g, int x, int y, int width, int height,
@@ -29,34 +29,43 @@ public:
 private:
     void timerCallback() override;
     void switchMode (int newMode);
-    void initVoxelSphere();
+    void initGlassPrism();
     void initBrickWall();
-    void drawLiquidChromeFrame (juce::Graphics& g, juce::Rectangle<float> bounds, float low, float high);
+    void drawMonochromeLiquidFrame (juce::Graphics& g, juce::Rectangle<float> bounds, float low, float high);
+    juce::Font getCalligraphyFont (float size, bool bold = true) const;
 
-    struct Voxel
+    // --- Режим 1: Стеклянная 3D-призма (осколки) ---
+    struct PrismShard
     {
-        float hx, hy, hz;
-        float x, y, z;
-        float vx, vy, vz;
-        float size;
-        int shade;
+        std::array<juce::Vector3D<float>, 3> homeVerts; // Вершины треугольного осколка в покое
+        juce::Vector3D<float> centerHome;
+        juce::Vector3D<float> offset;
+        juce::Vector3D<float> vel;
+        juce::Vector3D<float> rot;
+        juce::Vector3D<float> vrot;
+        float reflectivity;
     };
-    std::vector<Voxel> voxels;
-    float rotX = 0.0f, rotY = 0.0f;
+    std::vector<PrismShard> shards;
+    float prismRotY = 0.0f;
+    float prismRotX = 0.25f;
 
-    struct KaleidoPattern
+    // --- Режим 2: Спирали, кривые, звезды, сердечки, морды котиков и кресты ---
+    struct PopSigil
     {
-        float radius;
+        float x, y;
+        float vx, vy;
+        float size;
+        float targetSize;
         float rotation;
         float rotSpeed;
-        int petals;
-        int maurerStep;
         float life;
-        float hue;
-        int styleType;
+        int shapeType; // 0=резкая спираль, 1=кривая линия, 2=звезда, 3=сердце, 4=морда котика, 5=крест
+        juce::Colour colour;
+        float seed;
     };
-    std::vector<KaleidoPattern> patterns;
+    std::vector<PopSigil> sigils;
 
+    // --- Режим 3: Угловые батареи фейерверков ---
     struct Rocket
     {
         float x, y;
@@ -78,17 +87,19 @@ private:
     std::array<float, 4> batteryRecoil { 0.0f, 0.0f, 0.0f, 0.0f };
     int batteryTurn = 0;
 
+    // --- Режим 4: Детализированный UZI и кирпичная стена со словом BLESS ---
     struct Brick
     {
         float normX, normY, normW, normH;
         bool isLetterBless;
         float damage;
         float hitFlash;
+        float shadeVar;
     };
     struct Debris
     {
         float x, y, vx, vy, rot, vrot, size, life;
-        bool isBrassShell;
+        int kind; // 0 = осколок кирпича, 1 = латунная гильза, 2 = искра рикошета
         juce::Colour col;
     };
     struct BulletTracer
@@ -104,7 +115,7 @@ private:
     int shotCooldown = 0;
 
     BlessMiniAudioProcessor& audioProcessor;
-    Y2KLiquidLookAndFeel y2kLnf;
+    MonochromeCalligraphyLookAndFeel monoLnf;
     juce::Random rng;
 
     float phase = 0.0f;
@@ -113,11 +124,15 @@ private:
     int currentMode = 0;
     bool isMiniMode = false;
 
+    // Анимация переключения режимов и сглаживание крутилок
+    float modeTransitionAnim = 1.0f;
+    std::array<float, 4> smoothKnobPos { 0.5f, 0.25f, 0.5f, 0.35f };
+
     std::array<std::array<double, 4>, 4> modeKnobValues {{
-        { 1.0, 0.25, 0.0, 1.2 },
-        { 1.0, 0.45, 0.0, 1.3 },
-        { 1.0, 0.35, 0.0, 1.3 },
-        { 1.0, 0.20, 0.0, 1.4 }
+        { 1.0, 0.25, 0.0, 1.3 }, // 01 Glass Prism:  Volume, Reverb, Pitch, Fracture
+        { 1.0, 0.45, 0.0, 1.4 }, // 02 Pop-Sigils:   Volume, Reverb, Pitch, Density
+        { 1.0, 0.35, 0.0, 1.3 }, // 03 Fireworks:    Volume, Reverb, Pitch, Burst
+        { 1.0, 0.20, 0.0, 1.5 }  // 04 Uzi Bless:    Volume, Reverb, Pitch, FireRate
     }};
 
     juce::Slider knob1, knob2, knob3, knob4;
