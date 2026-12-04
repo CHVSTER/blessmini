@@ -11,26 +11,22 @@ void Y2KLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int widt
     auto centre = bounds.getCentre();
     float angle = rotaryStartAngle + sliderPos * (rotaryEndAngle - rotaryStartAngle);
 
-    // Внешнее хромированное кольцо Y2K
     juce::ColourGradient chromeGrad (juce::Colour::fromRGB (240, 248, 255), centre.x - radius, centre.y - radius,
                                      juce::Colour::fromRGB (70, 82, 105), centre.x + radius, centre.y + radius, false);
     chromeGrad.addColour (0.5, juce::Colour::fromRGB (165, 180, 205));
     g.setGradientFill (chromeGrad);
     g.fillEllipse (centre.x - radius, centre.y - radius, radius * 2.0f, radius * 2.0f);
 
-    // Внутренняя темная капсула
     float innerR = radius * 0.74f;
     g.setColour (juce::Colour::fromRGB (14, 17, 26));
     g.fillEllipse (centre.x - innerR, centre.y - innerR, innerR * 2.0f, innerR * 2.0f);
 
-    // Кислотно-лаймовая дуга прогресса
     juce::Path valueArc;
     valueArc.addCentredArc (centre.x, centre.y, radius * 0.87f, radius * 0.87f,
                             0.0f, rotaryStartAngle, angle, true);
     g.setColour (juce::Colour::fromRGB (204, 255, 0));
     g.strokePath (valueArc, juce::PathStrokeType (2.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
-    // Индикатор-указатель
     juce::Path pointer;
     pointer.addRoundedRectangle (-2.0f, -innerR + 2.0f, 4.0f, innerR * 0.55f, 2.0f);
     pointer.applyTransform (juce::AffineTransform::rotation (angle).translated (centre.x, centre.y));
@@ -54,7 +50,7 @@ BlessMiniAudioProcessorEditor::BlessMiniAudioProcessorEditor (BlessMiniAudioProc
         addAndMakeVisible (s);
 
         l.setJustificationType (juce::Justification::centred);
-        l.setFont (juce::Font (juce::Font::getDefaultMonospacedFontName(), 10.5f, juce::Font::bold));
+        l.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 10.5f, juce::Font::bold)));
         l.setColour (juce::Label::textColourId, juce::Colour::fromRGB (210, 230, 255));
         addAndMakeVisible (l);
     };
@@ -97,7 +93,7 @@ BlessMiniAudioProcessorEditor::~BlessMiniAudioProcessorEditor()
 void BlessMiniAudioProcessorEditor::initVoxelSphere()
 {
     voxels.clear();
-    const int grid = 9; // Сетка 9x9x9 -> формируем сферу
+    const int grid = 9;
     const float spacing = 11.5f;
     const float maxR = 46.0f;
 
@@ -112,7 +108,6 @@ void BlessMiniAudioProcessorEditor::initVoxelSphere()
                 float fz = z * spacing;
                 float dist = std::sqrt (fx * fx + fy * fy + fz * fz);
 
-                // Оставляем оболочку и внутреннее ядро шара
                 if (dist <= maxR && dist >= maxR * 0.42f)
                 {
                     Voxel v;
@@ -140,7 +135,6 @@ void BlessMiniAudioProcessorEditor::switchMode (int newMode)
     };
     modeButton.setButtonText (modeTitles[currentMode]);
 
-    // Настройка названий и диапазонов персональных крутилок под каждый режим
     if (currentMode == 0)
     {
         label1.setText ("SENS", juce::dontSendNotification);
@@ -252,14 +246,13 @@ void BlessMiniAudioProcessorEditor::timerCallback()
     float cx = visW * 0.5f;
     float cy = topH + visH * 0.5f;
 
-    // --- ЛОГИКА РЕЖИМА 1: 3D ВОКСЕЛЬНЫЙ ШАР (РАЗРУШЕНИЕ И СБОРКА) ---
     if (currentMode == 0)
     {
         rotY += 0.022f + high * 0.06f;
         rotX += 0.011f + low * 0.03f;
 
         bool triggerExplosion = (lowDelta > 0.13f && low > 0.28f);
-        float springK = 0.035f * param3; // MAGNET: сила возврата кубов в шар
+        float springK = 0.035f * param3;
 
         for (auto& v : voxels)
         {
@@ -272,7 +265,6 @@ void BlessMiniAudioProcessorEditor::timerCallback()
                 v.vz += (v.hz / len) * impulse + (rng.nextFloat() - 0.5f) * 2.0f;
             }
 
-            // Пружинное притяжение обратно к форме шара + затухание скорости
             v.vx = (v.vx + (v.hx - v.x) * springK) * 0.88f;
             v.vy = (v.vy + (v.hy - v.y) * springK) * 0.88f;
             v.vz = (v.vz + (v.hz - v.z) * springK) * 0.88f;
@@ -282,7 +274,6 @@ void BlessMiniAudioProcessorEditor::timerCallback()
             v.z += v.vz;
         }
     }
-    // --- ЛОГИКА РЕЖИМА 2: ПЛАВНЫЕ ЛИНИИ ИЗ НИОТКУДА ---
     else if (currentMode == 1)
     {
         if ((highDelta > 0.08f || lowDelta > 0.10f || rng.nextFloat() < (0.18f + high * 0.45f) * param2)
@@ -309,7 +300,6 @@ void BlessMiniAudioProcessorEditor::timerCallback()
                 ++it;
         }
     }
-    // --- ЛОГИКА РЕЖИМА 3: 4 ПУШКИ С КРАСКОЙ ---
     else if (currentMode == 2)
     {
         for (auto& rec : cannonRecoil)
@@ -336,10 +326,10 @@ void BlessMiniAudioProcessorEditor::timerCallback()
             float spd = (6.5f + low * 7.5f) * param2;
 
             juce::Colour palette[4] = {
-                juce::Colour::fromRGB (204, 255, 0),   // Кислотный лайм
-                juce::Colour::fromRGB (0, 240, 255),   // Кибер-циан
-                juce::Colour::fromRGB (255, 45, 165),  // Y2K маджента
-                juce::Colour::fromRGB (150, 90, 255)   // Электрик-фиолетовый
+                juce::Colour::fromRGB (204, 255, 0),
+                juce::Colour::fromRGB (0, 240, 255),
+                juce::Colour::fromRGB (255, 45, 165),
+                juce::Colour::fromRGB (150, 90, 255)
             };
 
             PaintDrop d;
@@ -371,7 +361,7 @@ void BlessMiniAudioProcessorEditor::timerCallback()
             }
             else
             {
-                it->y += 0.18f; // Краска медленно стекает вниз по стеклу
+                it->y += 0.18f;
                 it->life -= 0.014f;
             }
 
@@ -381,7 +371,6 @@ void BlessMiniAudioProcessorEditor::timerCallback()
                 ++it;
         }
     }
-    // --- ЛОГИКА РЕЖИМА 4: ХРОМИРОВАННОЕ КОЛЕСО С ШИПАМИ ---
     else
     {
         float tempoFactor = 0.4f + low * 1.4f + high * 1.1f;
@@ -395,9 +384,9 @@ void BlessMiniAudioProcessorEditor::timerCallback()
             float targetLen = (sample * 55.0f + low * 38.0f * beatWave + high * 28.0f) * param2;
 
             if (targetLen > spikeLengths[i])
-                spikeLengths[i] += (targetLen - spikeLengths[i]) * 0.45f; // Резкий выброс шипа
+                spikeLengths[i] += (targetLen - spikeLengths[i]) * 0.45f;
             else
-                spikeLengths[i] *= 0.86f; // Плавное втягивание
+                spikeLengths[i] *= 0.86f;
         }
     }
 
@@ -410,7 +399,6 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
 {
     auto bounds = getLocalBounds().toFloat();
 
-    // Базовый глубокий Y2K фон с металлическим градиентом
     juce::ColourGradient bgGrad (juce::Colour::fromRGB (16, 20, 32), 0.0f, 0.0f,
                                  juce::Colour::fromRGB (8, 10, 16), bounds.getWidth(), bounds.getHeight(), false);
     g.setGradientFill (bgGrad);
@@ -428,16 +416,12 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
     float low  = juce::jlimit (0.0f, 1.5f, audioProcessor.lowEnergy.load() * 3.6f * sens);
     float high = juce::jlimit (0.0f, 1.5f, audioProcessor.highEnergy.load() * 5.2f * sens);
 
-    // Y2K техническая сетка и прицельные дуги визора
     g.setColour (juce::Colour::fromRGB (0, 240, 255).withAlpha (0.07f));
     float ringR = (115.0f + low * 18.0f) * scale;
     g.drawEllipse (cx - ringR, cy - ringR, ringR * 2.0f, ringR * 2.0f, 1.0f);
     g.drawLine (16.0f, cy, visW - 16.0f, cy, 1.0f);
     g.drawLine (cx, topH + 12.0f, cx, topH + visH - 12.0f, 1.0f);
 
-    // =========================================================================
-    // РЕЖИМ 1: 3D ВОКСЕЛЬНЫЙ ШАР (РАЗРУШЕНИЕ И СБОРКА)
-    // =========================================================================
     if (currentMode == 0)
     {
         struct ProjectedVoxel
@@ -454,7 +438,6 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
 
         for (const auto& v : voxels)
         {
-            // Вращение по Y и X
             float x1 = v.x * cosY - v.z * sinY;
             float z1 = v.x * sinY + v.z * cosY;
             float y2 = v.y * cosX - z1 * sinX;
@@ -470,7 +453,6 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
             proj.push_back (pv);
         }
 
-        // Сортировка от дальних вокселей к ближним (алгоритм художника)
         std::sort (proj.begin(), proj.end(), [] (const ProjectedVoxel& a, const ProjectedVoxel& b)
         {
             return a.depth > b.depth;
@@ -487,25 +469,19 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
             float x = pv.sx - s * 0.5f;
             float y = pv.sy - s * 0.5f;
 
-            // Основная грань вокселя
             g.setColour (baseCol.withMultipliedBrightness (light));
             g.fillRect (x, y, s, s);
 
-            // Объемная 3D-фаска сверху и снизу куба
             g.setColour (juce::Colours::white.withAlpha (0.35f * light));
             g.fillRect (x, y, s, s * 0.24f);
             g.setColour (juce::Colours::black.withAlpha (0.45f));
             g.fillRect (x, y + s * 0.78f, s, s * 0.22f);
         }
     }
-    // =========================================================================
-    // РЕЖИМ 2: ПЛАВНЫЕ ЛИНИИ ИЗ НИОТКУДА (ВЕКТОРНЫЕ КРИВЫЕ БЕЗЬЕ)
-    // =========================================================================
     else if (currentMode == 1)
     {
         for (const auto& r : ribbons)
         {
-            // Плавное появление из пустоты и растворение (синусоида жизни)
             float alpha = std::sin (r.life * juce::MathConstants<float>::pi);
             float distProgress = r.life * r.maxLen;
 
@@ -531,17 +507,12 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
                           juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         }
 
-        // Светящееся ядро зарождения линий в центре
         float coreR = (8.0f + low * 18.0f) * scale;
         g.setColour (juce::Colour::fromRGB (0, 240, 255).withAlpha (0.35f));
         g.fillEllipse (cx - coreR, cy - coreR, coreR * 2.0f, coreR * 2.0f);
     }
-    // =========================================================================
-    // РЕЖИМ 3: 4 ПУШКИ С КРАСКОЙ ПО УГЛАМ
-    // =========================================================================
     else if (currentMode == 2)
     {
-        // Сначала рисуем капли и брызги краски на экране
         for (const auto& d : paintDrops)
         {
             g.setColour (d.colour.withAlpha (juce::jlimit (0.0f, 1.0f, d.life * 0.9f)));
@@ -549,14 +520,12 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
 
             if (d.splatted)
             {
-                // Глянцевый Y2K-блик на кляксе краски
                 g.setColour (juce::Colours::white.withAlpha (d.life * 0.55f));
                 g.fillEllipse (d.x - d.radius * 0.45f, d.y - d.radius * 0.45f,
                                d.radius * 0.55f, d.radius * 0.35f);
             }
         }
 
-        // Рисуем 4 хромированные пушки в углах визора
         float pad = isMiniMode ? 18.0f : 32.0f;
         float corners[4][2] = {
             { pad, topH + pad },
@@ -575,17 +544,14 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
             juce::Graphics::ScopedSaveState state (g);
             g.addTransform (juce::AffineTransform::rotation (angleToCenter, gx, gy));
 
-            // Ствол пушки с откатом
             float barrelW = 24.0f * scale;
             float barrelH = 11.0f * scale;
             g.setColour (juce::Colour::fromRGB (185, 200, 225));
             g.fillRoundedRectangle (gx - recoilOffset, gy - barrelH * 0.5f, barrelW, barrelH, 3.0f);
 
-            // Неоновый индикатор заряда на стволе
             g.setColour (i % 2 == 0 ? juce::Colour::fromRGB (204, 255, 0) : juce::Colour::fromRGB (0, 240, 255));
             g.fillRect (gx + barrelW * 0.3f - recoilOffset, gy - 2.0f, barrelW * 0.45f, 4.0f);
 
-            // Башня-основание пушки
             float baseR = 12.0f * scale;
             g.setColour (juce::Colour::fromRGB (35, 42, 58));
             g.fillEllipse (gx - baseR, gy - baseR, baseR * 2.0f, baseR * 2.0f);
@@ -593,14 +559,10 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
             g.drawEllipse (gx - baseR, gy - baseR, baseR * 2.0f, baseR * 2.0f, 1.8f);
         }
     }
-    // =========================================================================
-    // РЕЖИМ 4: ХРОМИРОВАННОЕ КОЛЕСО С ВЫРАСТАЮЩИМИ ШИПАМИ
-    // =========================================================================
     else
     {
         float wheelR = (66.0f + low * 12.0f) * scale;
 
-        // 1. Острые хромированные шипы, вырастающие из обода
         for (int i = 0; i < numSpikes; ++i)
         {
             float a = wheelAngle + (juce::MathConstants<float>::twoPi * i / numSpikes);
@@ -628,7 +590,6 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
             g.fillPath (spike);
         }
 
-        // 2. Внешний хромированный обод колеса
         juce::ColourGradient rimGrad (juce::Colour::fromRGB (250, 252, 255), cx - wheelR, cy - wheelR,
                                       juce::Colour::fromRGB (75, 88, 112), cx + wheelR, cy + wheelR, false);
         rimGrad.addColour (0.45, juce::Colour::fromRGB (140, 155, 180));
@@ -636,12 +597,10 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
         g.setGradientFill (rimGrad);
         g.fillEllipse (cx - wheelR, cy - wheelR, wheelR * 2.0f, wheelR * 2.0f);
 
-        // Внутренняя темная чаша диска
         float innerRimR = wheelR * 0.78f;
         g.setColour (juce::Colour::fromRGB (15, 18, 28));
         g.fillEllipse (cx - innerRimR, cy - innerRimR, innerRimR * 2.0f, innerRimR * 2.0f);
 
-        // 3. 5 сдвоенных литых Y2K-спиц
         int spokes = 5;
         for (int s = 0; s < spokes; ++s)
         {
@@ -654,7 +613,6 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
             g.fillRoundedRectangle (cx + 1.0f * scale, cy - innerRimR, 3.5f * scale, innerRimR, 1.5f);
         }
 
-        // Центральная ступица с кислотным кольцом
         float hubR = wheelR * 0.24f;
         g.setColour (juce::Colour::fromRGB (204, 255, 0));
         g.fillEllipse (cx - hubR, cy - hubR, hubR * 2.0f, hubR * 2.0f);
@@ -662,31 +620,23 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
         g.fillEllipse (cx - hubR * 0.55f, cy - hubR * 0.55f, hubR * 1.1f, hubR * 1.1f);
     }
 
-    // =========================================================================
-    // Y2K ХРОМИРОВАННАЯ РАМКА И ПАНЕЛИ ИНТЕРФЕЙСА
-    // =========================================================================
     if (! isMiniMode)
     {
-        // Верхняя плашка
         g.setColour (juce::Colour::fromRGB (20, 24, 36).withAlpha (0.92f));
         g.fillRect (0.0f, 0.0f, visW, topH);
 
-        // Нижняя дека с ручками
         g.setColour (juce::Colour::fromRGB (18, 22, 33).withAlpha (0.95f));
         g.fillRect (0.0f, bounds.getHeight() - botH, visW, botH);
 
-        // Хромированные разделители
         g.setColour (juce::Colour::fromRGB (120, 140, 175).withAlpha (0.55f));
         g.drawHorizontalLine (static_cast<int> (topH), 0.0f, visW);
         g.drawHorizontalLine (static_cast<int> (bounds.getHeight() - botH), 0.0f, visW);
 
-        // Логотип BLESSMINI в стиле Y2K
         g.setColour (juce::Colour::fromRGB (225, 240, 255));
-        g.setFont (juce::Font (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::bold));
+        g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::bold)));
         g.drawText ("BLESSMINI // Y2K", 180, 11, 130, 20, juce::Justification::centred);
     }
 
-    // Внешняя серебристо-неоновая окантовка корпуса
     g.setColour (juce::Colour::fromRGB (160, 180, 210).withAlpha (0.65f));
     g.drawRect (bounds.reduced (0.5f), 1.5f);
 }
