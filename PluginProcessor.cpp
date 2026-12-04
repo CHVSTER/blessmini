@@ -2,10 +2,23 @@
 #include "PluginEditor.h"
 #include <cmath>
 
+juce::AudioProcessorValueTreeState::ParameterLayout BlessMiniAudioProcessor::createParameterLayout()
+{
+    std::vector<std::unique_ptr<juce::RangedAudioParameter>> params;
+    params.push_back (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { "volume",   1 }, "Volume",    juce::NormalisableRange<float> (0.0f, 2.0f, 0.01f),   1.0f));
+    params.push_back (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { "space",    1 }, "Space",     juce::NormalisableRange<float> (0.0f, 1.0f, 0.01f),   0.25f));
+    params.push_back (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { "pitch",    1 }, "Pitch",     juce::NormalisableRange<float> (-12.0f, 12.0f, 0.5f), 0.0f));
+    params.push_back (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { "modespec", 1 }, "Mode Spec", juce::NormalisableRange<float> (0.0f, 1.0f, 0.01f),   0.45f));
+    return { params.begin(), params.end() };
+}
+
 BlessMiniAudioProcessor::BlessMiniAudioProcessor()
     : AudioProcessor (BusesProperties()
                       .withInput  ("Input",  juce::AudioChannelSet::stereo(), true)
-                      .withOutput ("Output", juce::AudioChannelSet::stereo(), true)) {}
+                      .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
+      apvts (*this, nullptr, "PARAMETERS", createParameterLayout())
+{
+}
 
 BlessMiniAudioProcessor::~BlessMiniAudioProcessor() = default;
 
@@ -32,10 +45,10 @@ void BlessMiniAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
     if (numChannels == 0 || numSamples == 0) return;
 
     const int   mode      = activeMode.load (std::memory_order_relaxed);
-    const float vol       = paramVolume.load (std::memory_order_relaxed);
-    const float baseRev   = paramReverb.load (std::memory_order_relaxed);
-    const float pitchSemi = paramPitch.load (std::memory_order_relaxed);
-    const float spec      = paramModeSpec.load (std::memory_order_relaxed);
+    const float vol       = apvts.getRawParameterValue ("volume")->load (std::memory_order_relaxed);
+    const float baseRev   = apvts.getRawParameterValue ("space")->load (std::memory_order_relaxed);
+    const float pitchSemi = apvts.getRawParameterValue ("pitch")->load (std::memory_order_relaxed);
+    const float spec      = apvts.getRawParameterValue ("modespec")->load (std::memory_order_relaxed);
     const float timePulse = collisionTimePulse.load (std::memory_order_relaxed);
 
     const float dt = 1.0f / static_cast<float> (currentSampleRate);
@@ -151,24 +164,24 @@ juce::AudioProcessorEditor* BlessMiniAudioProcessor::createEditor() { return new
 
 void BlessMiniAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
-    juce::MemoryOutputStream stream (destData, true);
-    stream.writeInt (activeMode.load());
-    stream.writeFloat (paramVolume.load());
-    stream.writeFloat (paramReverb.load());
-    stream.writeFloat (paramPitch.load());
-    stream.writeFloat (paramModeSpec.load());
+    auto state = apvts.copyState();
+    state.setProperty ("activeMode", activeMode.load(), nullptr);
+    state.setProperty ("customWallText", customWallText, nullptr);
+    state.setProperty ("wallBulletColorMode", wallBulletColorMode, nullptr);
+    std::unique_ptr<juce::XmlElement> xml (state.createXml());
+    copyXmlToBinary (*xml, destData);
 }
 
 void BlessMiniAudioProcessor::setStateInformation (const void* data, int sizeInBytes)
 {
-    juce::MemoryInputStream stream (data, static_cast<size_t> (sizeInBytes), false);
-    if (sizeInBytes >= 20)
+    std::unique_ptr<juce::XmlElement> xml (getXmlFromBinary (data, sizeInBytes));
+    if (xml != nullptr && xml->hasTagName (apvts.state.getType()))
     {
-        activeMode.store (stream.readInt());
-        paramVolume.store (stream.readFloat());
-        paramReverb.store (stream.readFloat());
-        paramPitch.store (stream.readFloat());
-        paramModeSpec.store (stream.readFloat());
+        auto tree = juce::ValueTree::fromXml (*xml);
+        apvts.replaceState (tree);
+        activeMode.store ((int) tree.getProperty ("activeMode", 0));
+        customWallText = tree.getProperty ("customWallText", "BLESSOUT").toString();
+        wallBulletColorMode = (int) tree.getProperty ("wallBulletColorMode", 0);
     }
 }
 
