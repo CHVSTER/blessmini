@@ -30,21 +30,13 @@ public:
     void getStateInformation (juce::MemoryBlock& destData) override;
     void setStateInformation (const void* data, int sizeInBytes) override;
 
-    // 0: Glass Prism (EQ Tilt)
-    // 1: Chibi Stickers (Bitcrusher)
-    // 2: Sky Clash (Collision Reverb)
-    // 3: Uzi Wall (Distortion)
     std::atomic<int> activeMode { 0 };
-
     std::atomic<float> paramVolume   { 1.0f };
     std::atomic<float> paramReverb   { 0.25f };
     std::atomic<float> paramPitch    { 0.0f };
-    std::atomic<float> paramModeSpec { 0.0f }; // Уникальный микшер режима
+    std::atomic<float> paramModeSpec { 0.35f };
+    std::atomic<float> collisionTimePulse { 0.0f };
 
-    // Импульс от столкновения пуль в режиме 3 (0..1)
-    std::atomic<float> collisionReverbPulse { 0.0f };
-
-    // Анализатор частот для визуализатора
     std::atomic<float> lowEnergy  { 0.0f };
     std::atomic<float> highEnergy { 0.0f };
 
@@ -54,31 +46,18 @@ public:
 
 private:
     double currentSampleRate = 44100.0;
+    float lpState = 0.0f, envLow = 0.0f, envHigh = 0.0f;
 
-    // Анализатор
-    float lpState = 0.0f;
-    float envLow  = 0.0f;
-    float envHigh = 0.0f;
-
-    // Реверберация (стерео гребенчатые фильтры)
     static constexpr int maxCombLen = 4096;
-    std::array<std::array<float, maxCombLen>, 4> combL {};
-    std::array<std::array<float, maxCombLen>, 4> combR {};
+    std::array<std::array<float, maxCombLen>, 4> combL {}, combR {};
     std::array<int, 4> combIdx { 0, 0, 0, 0 };
 
-    // Питч-шифтер (модулированная линия задержки)
-    static constexpr int pitchBufSize = 8192;
-    std::array<float, pitchBufSize> pitchBufL {};
-    std::array<float, pitchBufSize> pitchBufR {};
+    static constexpr int pitchBufSize = 16384;
+    std::array<float, pitchBufSize> pitchBufL {}, pitchBufR {};
     int pitchWritePos = 0;
     float pitchPhase = 0.0f;
 
-    // Режим 1: EQ Tilt фильтр
-    float eqLowStateL = 0.0f, eqLowStateR = 0.0f;
-
-    // Режим 2: Bitcrusher (Sample & Hold)
-    float crushHoldL = 0.0f, crushHoldR = 0.0f;
-    float crushCounter = 0.0f;
+    float crushHoldL = 0.0f, crushHoldR = 0.0f, crushCounter = 0.0f;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (BlessMiniAudioProcessor)
 };
