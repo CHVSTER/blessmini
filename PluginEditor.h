@@ -44,11 +44,11 @@ private:
     void timerCallback() override;
     void switchMode (int newMode);
     void initGlassPrism();
-    void initBrickWall();
+    void initBrickWall (int phraseIndex);
     void drawMonochromeLiquidFrame (juce::Graphics& g, juce::Rectangle<float> bounds, float low, float high);
-    juce::Font getCalligraphyFont (float size, bool bold = true) const;
+    void drawChibiGirl (juce::Graphics& g, float x, float y, float scale, bool facingRight, float throwAnim, bool pixelMode, float alpha);
 
-    // --- Режим 1: Стеклянная 3D-призма (осколки) ---
+    // --- Режим 1: Стеклянная 3D-призма (EQ Tilt меняет стиль: Dark Obsidian <-> Bright Diamond) ---
     struct PrismShard
     {
         std::array<Vec3, 3> homeVerts;
@@ -63,8 +63,8 @@ private:
     float prismRotY = 0.0f;
     float prismRotX = 0.25f;
 
-    // --- Режим 2: Спирали, кривые, звезды, сердечки, морды котиков и кресты ---
-    struct PopSigil
+    // --- Режим 2: Аниме чиби-девочки кидают стикеры (Bitcrusher меняет стиль на 8-bit) ---
+    struct ChibiSticker
     {
         float x, y;
         float vx, vy;
@@ -73,18 +73,21 @@ private:
         float rotation;
         float rotSpeed;
         float life;
-        int shapeType;
+        int shapeType; // 0=спираль, 1=кривая, 2=звезда, 3=сердце, 4=котик, 5=крест, 6=молния, 7=вишенки
         juce::Colour colour;
         float seed;
     };
-    std::vector<PopSigil> sigils;
+    std::vector<ChibiSticker> stickers;
+    float chibiThrowLeft = 0.0f;
+    float chibiThrowRight = 0.0f;
+    bool nextThrowLeft = true;
 
-    // --- Режим 3: Угловые батареи фейерверков ---
+    // --- Режим 3: Угловые батареи стреляют друг в друга (столкновение дает Reverb) ---
     struct Rocket
     {
         float x, y;
         float vx, vy;
-        float targetX, targetY;
+        int team; // 0 = левые углы, 1 = правые углы
         float hue;
         std::vector<juce::Point<float>> trail;
     };
@@ -96,16 +99,25 @@ private:
         float size;
         juce::Colour colour;
     };
+    struct Shockwave
+    {
+        float x, y;
+        float radius;
+        float maxRadius;
+        float life;
+    };
     std::vector<Rocket> rockets;
     std::vector<Spark> sparks;
+    std::vector<Shockwave> shockwaves;
     std::array<float, 4> batteryRecoil { 0.0f, 0.0f, 0.0f, 0.0f };
+    float collisionPulse = 0.0f;
     int batteryTurn = 0;
 
-    // --- Режим 4: Детализированный UZI и кирпичная стена со словом BLESS ---
+    // --- Режим 4: Большая стена + слова 1.BLESS 2.MAYDIE 3.DM ME FOR BEATS + Distortion ---
     struct Brick
     {
         float normX, normY, normW, normH;
-        bool isLetterBless;
+        bool isLetter;
         float damage;
         float hitFlash;
         float shadeVar;
@@ -123,6 +135,8 @@ private:
     std::vector<Brick> bricks;
     std::vector<Debris> debris;
     std::vector<BulletTracer> tracers;
+    int currentPhraseIndex = 0;
+    int wallResetDelay = 0;
     float uziRecoil = 0.0f;
     float uziAimX = 0.5f, uziAimY = 0.5f;
     float muzzleFlash = 0.0f;
@@ -142,10 +156,10 @@ private:
     std::array<float, 4> smoothKnobPos { 0.5f, 0.25f, 0.5f, 0.35f };
 
     std::array<std::array<double, 4>, 4> modeKnobValues {{
-        { 1.0, 0.25, 0.0, 1.3 },
-        { 1.0, 0.45, 0.0, 1.4 },
-        { 1.0, 0.35, 0.0, 1.3 },
-        { 1.0, 0.20, 0.0, 1.5 }
+        { 1.0, 0.25, 0.0, 0.0  }, // 01 Glass Prism:  Volume, Reverb, Pitch, EQ Tilt (-1..+1)
+        { 1.0, 0.35, 0.0, 0.0  }, // 02 Chibi Pack:   Volume, Reverb, Pitch, Bitcrush (0..1)
+        { 1.0, 0.20, 0.0, 0.85 }, // 03 Sky Clash:    Volume, Reverb, Pitch, Hit Verb (0..1)
+        { 1.0, 0.15, 0.0, 0.0  }  // 04 Uzi Wall:     Volume, Reverb, Pitch, Distort (0..1)
     }};
 
     juce::Slider knob1, knob2, knob3, knob4;
