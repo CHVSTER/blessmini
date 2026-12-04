@@ -1,6 +1,7 @@
 #include "PluginEditor.h"
 #include <cmath>
 #include <algorithm>
+#include <string>
 
 static juce::Font makeCalligraphy (float size, bool bold)
 {
@@ -84,11 +85,6 @@ void MonochromeCalligraphyLookAndFeel::drawButtonBackground (juce::Graphics& g, 
     g.drawRoundedRectangle (bounds, corner, 1.1f);
 }
 
-juce::Font BlessMiniAudioProcessorEditor::getCalligraphyFont (float size, bool bold) const
-{
-    return makeCalligraphy (size, bold);
-}
-
 BlessMiniAudioProcessorEditor::BlessMiniAudioProcessorEditor (BlessMiniAudioProcessor& p)
     : AudioProcessorEditor (&p), audioProcessor (p)
 {
@@ -111,6 +107,10 @@ BlessMiniAudioProcessorEditor::BlessMiniAudioProcessorEditor (BlessMiniAudioProc
             if (index == 2)
                 vl.setText ((v >= 0 ? "+" : "") + juce::String (v, 1) + " st", juce::dontSendNotification);
             else if (index == 1)
+                vl.setText (juce::String (static_cast<int> (v * 100)) + "%", juce::dontSendNotification);
+            else if (index == 3 && currentMode == 0)
+                vl.setText ((v >= 0 ? "+" : "") + juce::String (static_cast<int> (v * 100)) + "%", juce::dontSendNotification);
+            else if (index == 3)
                 vl.setText (juce::String (static_cast<int> (v * 100)) + "%", juce::dontSendNotification);
             else
                 vl.setText (juce::String (v, 2), juce::dontSendNotification);
@@ -147,15 +147,15 @@ BlessMiniAudioProcessorEditor::BlessMiniAudioProcessorEditor (BlessMiniAudioProc
         isMiniMode = ! isMiniMode;
         miniButton.setButtonText (isMiniMode ? "Full" : "Mini");
         modeTransitionAnim = 0.0f;
-        setSize (isMiniMode ? 225 : 490, isMiniMode ? 225 : 550);
+        setSize (isMiniMode ? 225 : 510, isMiniMode ? 225 : 565);
     };
     addAndMakeVisible (miniButton);
 
     initGlassPrism();
-    initBrickWall();
+    initBrickWall (0);
     switchMode (0);
 
-    setSize (490, 550);
+    setSize (510, 565);
     startTimerHz (60);
 }
 
@@ -223,21 +223,131 @@ void BlessMiniAudioProcessorEditor::initGlassPrism()
     }
 }
 
-void BlessMiniAudioProcessorEditor::initBrickWall()
+static bool getGlyphPixel (char ch, int gx, int gy)
 {
-    bricks.clear();
-    const int cols = 25;
-    const int rows = 10;
-    const char* blessMap[5] = {
-        "11101000111100111001110",
-        "10011000100001000010000",
-        "11101000111000110001100",
-        "10011000100000001000010",
-        "11101110111101110011100"
+    // 4x5 пиксельный шрифт (gx: 0..3, gy: 0..4)
+    static const char* glyphs[26][5] = {
+        { "0110", "1001", "1111", "1001", "1001" }, // A
+        { "1110", "1001", "1110", "1001", "1110" }, // B
+        { "0111", "1000", "1000", "1000", "0111" }, // C
+        { "1110", "1001", "1001", "1001", "1110" }, // D
+        { "1111", "1000", "1110", "1000", "1111" }, // E
+        { "1111", "1000", "1110", "1000", "1000" }, // F
+        { "0111", "1000", "1011", "1001", "0111" }, // G
+        { "1001", "1001", "1111", "1001", "1001" }, // H
+        { "1110", "0100", "0100", "0100", "1110" }, // I
+        { "0011", "0001", "0001", "1001", "0110" }, // J
+        { "1001", "1010", "1100", "1010", "1001" }, // K
+        { "1000", "1000", "1000", "1000", "1111" }, // L
+        { "1001", "1111", "1111", "1001", "1001" }, // M
+        { "1001", "1101", "1011", "1001", "1001" }, // N
+        { "0110", "1001", "1001", "1001", "0110" }, // O
+        { "1110", "1001", "1110", "1000", "1000" }, // P
+        { "0110", "1001", "1001", "1010", "0101" }, // Q
+        { "1110", "1001", "1110", "1010", "1001" }, // R
+        { "0111", "1000", "0110", "0001", "1110" }, // S
+        { "1110", "0100", "0100", "0100", "0100" }, // T
+        { "1001", "1001", "1001", "1001", "0110" }, // U
+        { "1001", "1001", "1001", "0110", "0110" }, // V
+        { "1001", "1001", "1111", "1111", "1001" }, // W
+        { "1001", "0110", "0110", "0110", "1001" }, // X
+        { "1001", "1001", "0110", "0100", "0100" }, // Y
+        { "1111", "0010", "0100", "1000", "1111" }  // Z
     };
 
+    if (ch < 'A' || ch > 'Z' || gx < 0 || gx >= 4 || gy < 0 || gy >= 5)
+        return false;
+    return glyphs[ch - 'A'][gy][gx] == '1';
+}
+
+void BlessMiniAudioProcessorEditor::initBrickWall (int phraseIndex)
+{
+    currentPhraseIndex = phraseIndex % 3;
+    bricks.clear();
+
+    // Большая стена: 34 столбца x 14 рядов кирпичей
+    const int cols = 34;
+    const int rows = 14;
     float bw = 1.0f / cols;
     float bh = 1.0f / rows;
+
+    // 3 случайные надписи:
+    // 0: "BLESS"
+    // 1: "MAYDIE"
+    // 2: "DM ME" (верхняя строка) + "FOR BEATS" (нижняя строка)
+    auto checkPhraseBit = [&] (int c, int r) -> bool
+    {
+        if (currentPhraseIndex == 0)
+        {
+            // "BLESS" по центру (5 букв * 5 шагов = 25 колонок, старт с c=4, r=4..8)
+            const std::string word = "BLESS";
+            int relC = c - 4;
+            int relR = r - 4;
+            if (relC >= 0 && relC < 25 && relR >= 0 && relR < 5)
+            {
+                int charIdx = relC / 5;
+                int gx = relC % 5;
+                if (gx < 4)
+                    return getGlyphPixel (word[charIdx], gx, relR);
+            }
+        }
+        else if (currentPhraseIndex == 1)
+        {
+            // "MAYDIE" по центру (6 букв * 5 шагов = 30 колонок, старт с c=2, r=4..8)
+            const std::string word = "MAYDIE";
+            int relC = c - 2;
+            int relR = r - 4;
+            if (relC >= 0 && relC < 30 && relR >= 0 && relR < 5)
+            {
+                int charIdx = relC / 5;
+                int gx = relC % 5;
+                if (gx < 4)
+                    return getGlyphPixel (word[charIdx], gx, relR);
+            }
+        }
+        else
+        {
+            // "DM ME" сверху (r=1..5, c=6..27) и "FOR BEATS" снизу (r=8..12, c=1..33)
+            const std::string topWord = "DM ME";
+            int relC1 = c - 6;
+            int relR1 = r - 1;
+            if (relC1 >= 0 && relC1 < 24 && relR1 >= 0 && relR1 < 5)
+            {
+                int charIdx = relC1 / 5;
+                int gx = relC1 % 5;
+                if (charIdx < (int) topWord.size() && gx < 4)
+                    return getGlyphPixel (topWord[charIdx], gx, relR1);
+            }
+
+            const std::string botWord = "FOR BEATS";
+            // Используем 3-пиксельный шаг + 1 пробел (4 колонки на символ: 9 * 4 - 1 = 35 -> сдвинем)
+            // Или 4-пиксельный глиф с шагом 4 (9 * 4 = 36, с c=0 уместим без последнего пробела)
+            int relC2 = c;
+            int relR2 = r - 8;
+            if (relC2 >= 0 && relC2 < 34 && relR2 >= 0 && relR2 < 5)
+            {
+                // Для 9 символов в 34 колонках:
+                // "FOR" (c=2..12), "BEATS" (c=15..33)
+                if (c >= 2 && c <= 12)
+                {
+                    const std::string w1 = "FOR";
+                    int idx = (c - 2) / 4;
+                    int gx  = (c - 2) % 4;
+                    if (idx < 3 && gx < 3)
+                        return getGlyphPixel (w1[idx], gx == 2 ? 3 : gx, relR2);
+                }
+                if (c >= 15 && c <= 33)
+                {
+                    const std::string w2 = "BEATS";
+                    int idx = (c - 15) / 4;
+                    int gx  = (c - 15) % 4;
+                    if (idx < 5 && gx < 3)
+                        return getGlyphPixel (w2[idx], gx == 2 ? 3 : gx, relR2);
+                }
+            }
+        }
+        return false;
+    };
 
     for (int r = 0; r < rows; ++r)
     {
@@ -252,14 +362,7 @@ void BlessMiniAudioProcessorEditor::initBrickWall()
             b.damage = 0.0f;
             b.hitFlash = 0.0f;
             b.shadeVar = rng.nextFloat();
-            b.isLetterBless = false;
-
-            if (r >= 2 && r <= 6 && c >= 1 && c <= 23)
-            {
-                char ch = blessMap[r - 2][c - 1];
-                if (ch == '1')
-                    b.isLetterBless = true;
-            }
+            b.isLetter = checkPhraseBit (c, r);
             bricks.push_back (b);
         }
     }
@@ -273,9 +376,9 @@ void BlessMiniAudioProcessorEditor::switchMode (int newMode)
 
     const char* modeTitles[4] = {
         "I. Glass Prism",
-        "II. Neo Pop-Sigils",
-        "III. Sky Battery",
-        "IV. Uzi Bless Wall"
+        "II. Chibi Stickers",
+        "III. Sky Clash",
+        "IV. Uzi Wall"
     };
     modeButton.setButtonText (modeTitles[currentMode]);
 
@@ -289,27 +392,28 @@ void BlessMiniAudioProcessorEditor::switchMode (int newMode)
 
     if (currentMode == 0)
     {
-        label4.setText ("Fracture", juce::dontSendNotification);
-        knob4.setRange (0.3, 3.0, 0.01);
+        label4.setText ("EQ Tilt", juce::dontSendNotification);
+        knob4.setRange (-1.0, 1.0, 0.01);
     }
     else if (currentMode == 1)
     {
-        label4.setText ("Density", juce::dontSendNotification);
-        knob4.setRange (0.4, 2.8, 0.01);
-        sigils.clear();
+        label4.setText ("Bitcrush", juce::dontSendNotification);
+        knob4.setRange (0.0, 1.0, 0.01);
+        stickers.clear();
     }
     else if (currentMode == 2)
     {
-        label4.setText ("Burst", juce::dontSendNotification);
-        knob4.setRange (0.4, 2.8, 0.01);
+        label4.setText ("Hit Verb", juce::dontSendNotification);
+        knob4.setRange (0.0, 1.0, 0.01);
         rockets.clear();
         sparks.clear();
+        shockwaves.clear();
     }
     else
     {
-        label4.setText ("FireRate", juce::dontSendNotification);
-        knob4.setRange (0.4, 3.0, 0.01);
-        initBrickWall();
+        label4.setText ("Distort", juce::dontSendNotification);
+        knob4.setRange (0.0, 1.0, 0.01);
+        initBrickWall (rng.nextInt (3));
         debris.clear();
         tracers.clear();
     }
@@ -404,7 +508,7 @@ void BlessMiniAudioProcessorEditor::timerCallback()
     float cy = topH + visH * 0.5f;
 
     // =========================================================================
-    // РЕЖИМ 1: СТЕКЛЯННАЯ 3D-ПРИЗМА
+    // РЕЖИМ 1: СТЕКЛЯННАЯ 3D-ПРИЗМА (EQ TILT МЕНЯЕТ СТИЛЬ: OBSIDIAN <-> DIAMOND)
     // =========================================================================
     if (currentMode == 0)
     {
@@ -413,6 +517,7 @@ void BlessMiniAudioProcessorEditor::timerCallback()
 
         bool shatter = (lowDelta > 0.11f && low > 0.22f) || (highDelta > 0.13f && high > 0.28f);
         float springK = 0.045f * (1.15f - rev * 0.45f);
+        float shatterForce = 1.25f + std::abs (modeSpec) * 0.65f;
 
         for (auto& sh : shards)
         {
@@ -420,7 +525,7 @@ void BlessMiniAudioProcessorEditor::timerCallback()
             {
                 float len = sh.centerHome.length() + 0.001f;
                 Vec3 dir = sh.centerHome / len;
-                float impulse = (3.5f + (low + high) * 6.5f) * modeSpec * (0.6f + rng.nextFloat() * 0.8f);
+                float impulse = (3.5f + (low + high) * 6.5f) * shatterForce * (0.6f + rng.nextFloat() * 0.8f);
 
                 sh.vel += dir * impulse + Vec3 { (rng.nextFloat() - 0.5f) * 2.2f,
                                                  (rng.nextFloat() - 0.5f) * 2.2f,
@@ -438,147 +543,221 @@ void BlessMiniAudioProcessorEditor::timerCallback()
         }
     }
     // =========================================================================
-    // РЕЖИМ 2: СПИРАЛИ, КРИВЫЕ, ЗВЕЗДЫ, СЕРДЕЧКИ, КОТИКИ И КРЕСТЫ
+    // РЕЖИМ 2: АНИМЕ ЧИБИ-ДЕВОЧКИ КИДАЮТ СТИКЕРЫ (BITCRUSHER -> 8-BIT СТИЛЬ)
     // =========================================================================
     else if (currentMode == 1)
     {
-        bool spawn = (lowDelta > 0.09f || highDelta > 0.09f || rng.nextFloat() < (0.16f + (low + high) * 0.35f) * modeSpec);
-        if (spawn && sigils.size() < 26)
+        chibiThrowLeft  *= 0.82f;
+        chibiThrowRight *= 0.82f;
+
+        bool spawn = (lowDelta > 0.09f || highDelta > 0.09f || rng.nextFloat() < (0.14f + (low + high) * 0.28f));
+        if (spawn && stickers.size() < 28)
         {
-            PopSigil sg;
-            float angle = rng.nextFloat() * juce::MathConstants<float>::twoPi;
-            float dist = rng.nextFloat() * (juce::jmin (visW, visH) * 0.36f);
-            sg.x = cx + std::cos (angle) * dist;
-            sg.y = cy + std::sin (angle) * dist;
+            ChibiSticker st;
+            bool fromLeft = nextThrowLeft;
+            nextThrowLeft = ! nextThrowLeft;
 
-            float drift = 0.6f + high * 1.8f;
-            sg.vx = std::cos (angle) * drift;
-            sg.vy = std::sin (angle) * drift;
+            if (fromLeft) chibiThrowLeft = 1.0f;
+            else          chibiThrowRight = 1.0f;
 
-            sg.size = 4.0f;
-            sg.targetSize = (24.0f + low * 38.0f + rng.nextFloat() * 22.0f) * (isMiniMode ? 0.52f : 1.0f);
-            sg.rotation = (rng.nextFloat() - 0.5f) * 0.9f;
-            sg.rotSpeed = (rng.nextBool() ? 1.0f : -1.0f) * (0.012f + high * 0.045f) * pitchSpeed;
-            sg.life = 0.0f;
-            sg.shapeType = rng.nextInt (6);
-            sg.seed = rng.nextFloat() * 10.0f;
+            float girlX = fromLeft ? (visW * 0.14f) : (visW * 0.86f);
+            float girlY = topH + visH * 0.72f;
+
+            st.x = girlX + (fromLeft ? 16.0f : -16.0f);
+            st.y = girlY - 12.0f;
+
+            float targetX = cx + (rng.nextFloat() - 0.5f) * (visW * 0.45f);
+            float targetY = topH + visH * (0.22f + rng.nextFloat() * 0.45f);
+            st.vx = (targetX - st.x) * 0.032f;
+            st.vy = (targetY - st.y) * 0.032f - 1.2f;
+
+            st.size = 6.0f;
+            st.targetSize = (28.0f + low * 34.0f + rng.nextFloat() * 18.0f) * (isMiniMode ? 0.52f : 1.0f);
+            st.rotation = (rng.nextFloat() - 0.5f) * 0.7f;
+            st.rotSpeed = (rng.nextBool() ? 1.0f : -1.0f) * (0.015f + high * 0.045f) * pitchSpeed;
+            st.life = 0.0f;
+            st.shapeType = rng.nextInt (8); // 0..7: спираль, кривая, звезда, сердце, котик, крест, молния, вишенки
+            st.seed = rng.nextFloat() * 10.0f;
 
             float spectralBalance = juce::jlimit (0.0f, 1.0f, high / (low + high + 0.001f));
-            float hue = std::fmod (spectralBalance * 0.72f + phase * 0.14f + rng.nextFloat() * 0.12f, 1.0f);
-            sg.colour = juce::Colour::fromHSV (hue, 0.85f, 1.0f, 1.0f);
+            float hue = std::fmod (spectralBalance * 0.75f + phase * 0.15f + rng.nextFloat() * 0.14f, 1.0f);
+            // При высоком Bitcrush цвета становятся неоново-кислотными 8-битными
+            float sat = 0.78f + modeSpec * 0.22f;
+            st.colour = juce::Colour::fromHSV (hue, sat, 1.0f, 1.0f);
 
-            sigils.push_back (sg);
+            stickers.push_back (st);
         }
 
-        float decay = 0.017f * (1.25f - rev * 0.6f);
-        for (auto it = sigils.begin(); it != sigils.end();)
+        float decay = 0.015f * (1.25f - rev * 0.6f);
+        for (auto it = stickers.begin(); it != stickers.end();)
         {
             it->life += decay;
             it->x += it->vx;
             it->y += it->vy;
+            it->vx *= 0.97f;
+            it->vy = it->vy * 0.97f + 0.02f;
             it->rotation += it->rotSpeed;
-            it->size += (it->targetSize - it->size) * 0.14f;
+            it->size += (it->targetSize - it->size) * 0.15f;
 
             if (it->life >= 1.0f)
-                it = sigils.erase (it);
+                it = stickers.erase (it);
             else
                 ++it;
         }
     }
     // =========================================================================
-    // РЕЖИМ 3: 4 УГЛОВЫЕ БАТАРЕИ ФЕЙЕРВЕРКОВ
+    // РЕЖИМ 3: ПУШКИ СТРЕЛЯЮТ ДРУГ В ДРУГА -> СТОЛКНОВЕНИЕ ПУЛЬ ВКЛЮЧАЕТ REVERB
     // =========================================================================
     else if (currentMode == 2)
     {
         for (auto& rec : batteryRecoil)
             rec *= 0.80f;
 
+        // Затухание импульса реверберации от столкновения
+        collisionPulse = juce::jmax (0.0f, collisionPulse - 0.018f * (1.2f - modeSpec * 0.6f));
+        audioProcessor.collisionReverbPulse.store (collisionPulse, std::memory_order_relaxed);
+
         bool fire = (lowDelta > 0.10f && low > 0.20f) || (highDelta > 0.11f && high > 0.22f)
-                    || (rng.nextFloat() < (low + high) * 0.14f * modeSpec);
+                    || (rng.nextFloat() < (low + high) * 0.14f);
 
         if (fire && rockets.size() < 24)
         {
-            int cornerIdx = batteryTurn % 4;
+            // Запускаем парный залп из противоположных углов навстречу друг другу
+            int pair = batteryTurn % 2;
             batteryTurn++;
-            batteryRecoil[cornerIdx] = 1.0f;
+
+            int leftCorner  = (pair == 0) ? 0 : 2; // Верх-лево или Низ-лево
+            int rightCorner = (pair == 0) ? 3 : 1; // Низ-право или Верх-право
+
+            batteryRecoil[leftCorner]  = 1.0f;
+            batteryRecoil[rightCorner] = 1.0f;
 
             float pad = isMiniMode ? 18.0f : 34.0f;
-            float sx = (cornerIdx == 0 || cornerIdx == 2) ? pad : (visW - pad);
-            float sy = (cornerIdx == 0 || cornerIdx == 1) ? (topH + pad) : (topH + visH - pad);
+            float meetX = cx + (rng.nextFloat() - 0.5f) * 36.0f;
+            float meetY = cy + (rng.nextFloat() - 0.5f) * 36.0f;
 
-            Rocket r;
-            r.x = sx;
-            r.y = sy;
-            r.targetX = cx + (rng.nextFloat() - 0.5f) * (visW * 0.55f);
-            r.targetY = cy + (rng.nextFloat() - 0.5f) * (visH * 0.55f);
+            auto spawnCannonShot = [&] (int cornerIdx, int teamId)
+            {
+                float sx = (cornerIdx == 0 || cornerIdx == 2) ? pad : (visW - pad);
+                float sy = (cornerIdx == 0 || cornerIdx == 1) ? (topH + pad) : (topH + visH - pad);
 
-            float dx = r.targetX - sx;
-            float dy = r.targetY - sy;
-            float dist = std::sqrt (dx * dx + dy * dy) + 0.001f;
-            float spd = (10.0f + high * 8.0f) * modeSpec;
+                Rocket r;
+                r.x = sx;
+                r.y = sy;
+                r.team = teamId;
+                float dx = meetX - sx;
+                float dy = meetY - sy;
+                float dist = std::sqrt (dx * dx + dy * dy) + 0.001f;
+                float spd = 9.5f + high * 6.5f;
+                r.vx = (dx / dist) * spd;
+                r.vy = (dy / dist) * spd;
+                r.hue = std::fmod (phase * 0.2f + teamId * 0.45f, 1.0f);
+                rockets.push_back (r);
+            };
 
-            r.vx = (dx / dist) * spd;
-            r.vy = (dy / dist) * spd;
-            r.hue = std::fmod (phase * 0.2f + cornerIdx * 0.25f + rng.nextFloat() * 0.15f, 1.0f);
-            rockets.push_back (r);
+            spawnCannonShot (leftCorner, 0);
+            spawnCannonShot (rightCorner, 1);
         }
 
-        for (auto it = rockets.begin(); it != rockets.end();)
+        // Движение ракет и проверка столкновения пуль друг с другом
+        for (size_t i = 0; i < rockets.size(); ++i)
         {
-            it->trail.push_back ({ it->x, it->y });
-            if (it->trail.size() > 8)
-                it->trail.erase (it->trail.begin());
+            rockets[i].trail.push_back ({ rockets[i].x, rockets[i].y });
+            if (rockets[i].trail.size() > 10)
+                rockets[i].trail.erase (rockets[i].trail.begin());
 
-            it->x += it->vx;
-            it->y += it->vy;
+            rockets[i].x += rockets[i].vx;
+            rockets[i].y += rockets[i].vy;
+        }
 
-            float distLeft = std::hypot (it->targetX - it->x, it->targetY - it->y);
-            if (distLeft < 18.0f)
+        std::vector<bool> exploded (rockets.size(), false);
+        for (size_t i = 0; i < rockets.size(); ++i)
+        {
+            if (exploded[i]) continue;
+            for (size_t j = i + 1; j < rockets.size(); ++j)
             {
-                int sparkCount = static_cast<int> ((26 + low * 24) * std::min (1.8f, modeSpec));
-                for (int s = 0; s < sparkCount; ++s)
+                if (exploded[j] || rockets[i].team == rockets[j].team) continue;
+
+                float d = std::hypot (rockets[i].x - rockets[j].x, rockets[i].y - rockets[j].y);
+                if (d < 22.0f)
                 {
-                    if (sparks.size() >= 450)
-                        sparks.erase (sparks.begin());
+                    exploded[i] = exploded[j] = true;
 
-                    Spark sp;
-                    sp.x = it->x;
-                    sp.y = it->y;
-                    float a = rng.nextFloat() * juce::MathConstants<float>::twoPi;
-                    float spd = (1.5f + rng.nextFloat() * 5.5f) * (0.7f + modeSpec * 0.4f);
-                    sp.vx = std::cos (a) * spd;
-                    sp.vy = std::sin (a) * spd;
-                    sp.life = 1.0f;
-                    sp.size = (2.2f + rng.nextFloat() * 2.5f) * (isMiniMode ? 0.65f : 1.0f);
-                    sp.colour = juce::Colour::fromHSV (std::fmod (it->hue + (rng.nextFloat() - 0.5f) * 0.18f, 1.0f),
-                                                       0.85f, 1.0f, 1.0f);
-                    sparks.push_back (sp);
+                    float hitX = 0.5f * (rockets[i].x + rockets[j].x);
+                    float hitY = 0.5f * (rockets[i].y + rockets[j].y);
+
+                    // ВСПЛЕСК РЕВЕРБЕРАЦИИ ПРИ СТОЛКНОВЕНИИ ПУЛЬ!
+                    collisionPulse = 1.0f;
+                    audioProcessor.collisionReverbPulse.store (1.0f, std::memory_order_relaxed);
+
+                    Shockwave sw;
+                    sw.x = hitX;
+                    sw.y = hitY;
+                    sw.radius = 6.0f;
+                    sw.maxRadius = (55.0f + modeSpec * 95.0f) * (isMiniMode ? 0.55f : 1.0f);
+                    sw.life = 1.0f;
+                    shockwaves.push_back (sw);
+
+                    int sparkCount = static_cast<int> (30 + modeSpec * 36);
+                    for (int s = 0; s < sparkCount; ++s)
+                    {
+                        if (sparks.size() >= 480)
+                            sparks.erase (sparks.begin());
+
+                        Spark sp;
+                        sp.x = hitX;
+                        sp.y = hitY;
+                        float a = rng.nextFloat() * juce::MathConstants<float>::twoPi;
+                        float spd = (1.8f + rng.nextFloat() * 6.0f) * (0.75f + modeSpec * 0.55f);
+                        sp.vx = std::cos (a) * spd;
+                        sp.vy = std::sin (a) * spd;
+                        sp.life = 1.0f;
+                        sp.size = (2.4f + rng.nextFloat() * 2.8f) * (isMiniMode ? 0.65f : 1.0f);
+                        sp.colour = (modeSpec > 0.55f && rng.nextBool())
+                                        ? juce::Colours::white
+                                        : juce::Colour::fromHSV (std::fmod (rockets[i].hue + rng.nextFloat() * 0.25f, 1.0f),
+                                                                 0.85f, 1.0f, 1.0f);
+                        sparks.push_back (sp);
+                    }
+                    break;
                 }
-                it = rockets.erase (it);
-            }
-            else
-            {
-                ++it;
             }
         }
 
-        float sparkDecay = 0.024f * (1.2f - rev * 0.55f);
+        std::vector<Rocket> remainingRockets;
+        for (size_t i = 0; i < rockets.size(); ++i)
+        {
+            if (! exploded[i]
+                && rockets[i].x > -20.0f && rockets[i].x < visW + 20.0f
+                && rockets[i].y > topH - 20.0f && rockets[i].y < topH + visH + 20.0f)
+            {
+                remainingRockets.push_back (std::move (rockets[i]));
+            }
+        }
+        rockets = std::move (remainingRockets);
+
+        for (auto it = shockwaves.begin(); it != shockwaves.end();)
+        {
+            it->radius += (it->maxRadius - it->radius) * 0.14f;
+            it->life -= 0.032f;
+            if (it->life <= 0.0f) it = shockwaves.erase (it);
+            else ++it;
+        }
+
+        float sparkDecay = 0.025f * (1.25f - modeSpec * 0.65f);
         for (auto it = sparks.begin(); it != sparks.end();)
         {
             it->x += it->vx;
             it->y += it->vy;
-            it->vy += 0.09f;
+            it->vy += 0.08f;
             it->vx *= 0.96f;
             it->life -= sparkDecay;
-
-            if (it->life <= 0.0f)
-                it = sparks.erase (it);
-            else
-                ++it;
+            if (it->life <= 0.0f) it = sparks.erase (it);
+            else ++it;
         }
     }
     // =========================================================================
-    // РЕЖИМ 4: UZI ПРОБИВАЕТ ДЕТАЛИЗИРОВАННУЮ СТЕНУ -> НАДПИСЬ "BLESS"
+    // РЕЖИМ 4: БОЛЬШАЯ СТЕНА (BLESS / MAYDIE / DM ME FOR BEATS) + DISTORTION
     // =========================================================================
     else
     {
@@ -591,46 +770,52 @@ void BlessMiniAudioProcessorEditor::timerCallback()
             b.hitFlash *= 0.80f;
 
         float signal = std::max (low, high);
-        int minDelay = juce::jmax (1, static_cast<int> (5.0f / modeSpec));
+        int minDelay = juce::jmax (1, static_cast<int> (4.0f - modeSpec * 2.5f));
 
-        if (signal > 0.15f && shotCooldown == 0)
+        if (signal > 0.14f && shotCooldown == 0)
         {
             shotCooldown = minDelay;
             uziRecoil = 1.0f;
             muzzleFlash = 1.0f;
 
-            std::vector<int> blessTargets;
+            std::vector<int> targets;
             for (int i = 0; i < static_cast<int> (bricks.size()); ++i)
             {
-                if (bricks[i].isLetterBless && bricks[i].damage < 1.0f)
-                    blessTargets.push_back (i);
+                if (bricks[i].isLetter && bricks[i].damage < 1.0f)
+                    targets.push_back (i);
             }
 
-            if (blessTargets.empty())
+            if (targets.empty())
             {
-                if (rng.nextFloat() < 0.04f)
-                    initBrickWall();
+                wallResetDelay++;
+                if (wallResetDelay > 38)
+                {
+                    wallResetDelay = 0;
+                    int nextPhrase = (currentPhraseIndex + 1 + rng.nextInt (2)) % 3;
+                    initBrickWall (nextPhrase);
+                }
             }
             else
             {
-                int targetIdx = blessTargets[rng.nextInt (static_cast<int> (blessTargets.size()))];
+                wallResetDelay = 0;
+                int targetIdx = targets[rng.nextInt (static_cast<int> (targets.size()))];
                 Brick& tb = bricks[targetIdx];
                 tb.damage = 1.0f;
                 tb.hitFlash = 1.0f;
 
-                float wallX = visW * 0.07f;
-                float wallY = topH + visH * 0.07f;
-                float wallW = visW * 0.86f;
-                float wallH = visH * 0.54f;
+                float wallX = visW * 0.03f;
+                float wallY = topH + visH * 0.04f;
+                float wallW = visW * 0.94f;
+                float wallH = visH * 0.64f;
 
                 float hitX = wallX + (tb.normX + tb.normW * 0.5f) * wallW;
                 float hitY = wallY + (tb.normY + tb.normH * 0.5f) * wallH;
 
-                uziAimX += (tb.normX + tb.normW * 0.5f - uziAimX) * 0.48f;
-                uziAimY += (tb.normY + tb.normH * 0.5f - uziAimY) * 0.48f;
+                uziAimX += (tb.normX + tb.normW * 0.5f - uziAimX) * 0.52f;
+                uziAimY += (tb.normY + tb.normH * 0.5f - uziAimY) * 0.52f;
 
-                float gunX = cx + (uziAimX - 0.5f) * (visW * 0.34f);
-                float gunY = topH + visH * 0.83f;
+                float gunX = cx + (uziAimX - 0.5f) * (visW * 0.42f);
+                float gunY = topH + visH * 0.85f;
 
                 tracers.push_back ({ gunX, gunY - 24.0f, hitX, hitY, 1.0f });
 
@@ -647,20 +832,21 @@ void BlessMiniAudioProcessorEditor::timerCallback()
                 shell.col = juce::Colour::fromRGB (240, 225, 165);
                 debris.push_back (shell);
 
-                for (int d = 0; d < 9; ++d)
+                int chipCount = 8 + static_cast<int> (modeSpec * 6.0f);
+                for (int d = 0; d < chipCount; ++d)
                 {
                     Debris chip;
                     chip.x = hitX;
                     chip.y = hitY;
-                    chip.vx = (rng.nextFloat() - 0.5f) * 6.5f;
+                    chip.vx = (rng.nextFloat() - 0.5f) * (6.5f + modeSpec * 3.0f);
                     chip.vy = -1.6f - rng.nextFloat() * 3.8f;
                     chip.rot = rng.nextFloat() * 3.14f;
                     chip.vrot = (rng.nextFloat() - 0.5f) * 0.32f;
-                    chip.size = (3.0f + rng.nextFloat() * 4.5f) * (isMiniMode ? 0.6f : 1.0f);
+                    chip.size = (2.8f + rng.nextFloat() * 4.2f) * (isMiniMode ? 0.6f : 1.0f);
                     chip.life = 1.0f;
-                    chip.kind = (d < 3) ? 2 : 0;
-                    chip.col = (d < 3) ? juce::Colours::white
-                                       : (d % 2 == 0 ? juce::Colour::fromRGB (110, 110, 118)
+                    chip.kind = (d < 4) ? 2 : 0;
+                    chip.col = (d < 4) ? juce::Colours::white
+                                       : (d % 2 == 0 ? juce::Colour::fromRGB (115, 115, 122)
                                                      : juce::Colour::fromRGB (65, 65, 72));
                     debris.push_back (chip);
                 }
@@ -689,6 +875,104 @@ void BlessMiniAudioProcessorEditor::timerCallback()
     prevLow = low;
     prevHigh = high;
     repaint();
+}
+
+void BlessMiniAudioProcessorEditor::drawChibiGirl (juce::Graphics& g, float x, float y, float scale,
+                                                   bool facingRight, float throwAnim, bool pixelMode, float alpha)
+{
+    juce::Graphics::ScopedSaveState state (g);
+    float dir = facingRight ? 1.0f : -1.0f;
+    g.addTransform (juce::AffineTransform::scale (dir * scale, scale).translated (x, y));
+
+    juce::Colour lineCol = juce::Colours::white.withAlpha (alpha);
+    juce::Colour fillDark = juce::Colour::fromRGB (22, 22, 26).withAlpha (alpha);
+    juce::Colour hairCol  = pixelMode ? juce::Colour::fromRGB (235, 235, 245).withAlpha (alpha)
+                                      : juce::Colour::fromRGB (175, 175, 185).withAlpha (alpha);
+
+    // 1. Два пышных аниме-хвостика (twintails)
+    juce::Path twinL, twinR;
+    twinL.startNewSubPath (-14.0f, -24.0f);
+    twinL.quadraticTo (-32.0f, -18.0f, -28.0f - throwAnim * 5.0f, 6.0f);
+    twinL.quadraticTo (-18.0f, 2.0f, -15.0f, -14.0f);
+    twinL.closeSubPath();
+
+    twinR.startNewSubPath (14.0f, -24.0f);
+    twinR.quadraticTo (30.0f, -16.0f, 25.0f + throwAnim * 4.0f, 5.0f);
+    twinR.quadraticTo (16.0f, 1.0f, 14.0f, -14.0f);
+    twinR.closeSubPath();
+
+    g.setColour (hairCol);
+    g.fillPath (twinL);
+    g.fillPath (twinR);
+    g.setColour (lineCol);
+    g.strokePath (twinL, juce::PathStrokeType (1.5f));
+    g.strokePath (twinR, juce::PathStrokeType (1.5f));
+
+    // 2. Чиби-платьице / худи
+    juce::Path body;
+    body.startNewSubPath (-11.0f, 2.0f);
+    body.lineTo (11.0f, 2.0f);
+    body.lineTo (16.0f, 28.0f);
+    body.lineTo (-16.0f, 28.0f);
+    body.closeSubPath();
+    g.setColour (fillDark);
+    g.fillPath (body);
+    g.setColour (lineCol);
+    g.strokePath (body, juce::PathStrokeType (1.6f));
+
+    // 3. Рука, кидающая стикер (взмах вперед при броске)
+    float armAngle = -0.35f - throwAnim * 0.95f;
+    {
+        juce::Graphics::ScopedSaveState armState (g);
+        g.addTransform (juce::AffineTransform::rotation (armAngle, 9.0f, 6.0f));
+        g.setColour (lineCol);
+        g.fillRoundedRectangle (8.0f, 3.0f, 17.0f, 5.5f, 2.5f);
+    }
+
+    // 4. Большая чиби-голова и челка
+    g.setColour (fillDark);
+    g.fillEllipse (-18.0f, -34.0f, 36.0f, 35.0f);
+    g.setColour (lineCol);
+    g.drawEllipse (-18.0f, -34.0f, 36.0f, 35.0f, 1.7f);
+
+    // Острая аниме-челка сверху
+    juce::Path bangs;
+    bangs.startNewSubPath (-18.0f, -18.0f);
+    bangs.quadraticTo (-16.0f, -35.0f, 0.0f, -35.0f);
+    bangs.quadraticTo (16.0f, -35.0f, 18.0f, -18.0f);
+    bangs.lineTo (9.0f, -24.0f);
+    bangs.lineTo (3.0f, -17.0f);
+    bangs.lineTo (-3.0f, -24.0f);
+    bangs.lineTo (-10.0f, -17.0f);
+    bangs.closeSubPath();
+    g.setColour (hairCol);
+    g.fillPath (bangs);
+    g.setColour (lineCol);
+    g.strokePath (bangs, juce::PathStrokeType (1.4f));
+
+    // 5. Большие выразительные аниме-глаза с бликами (или пиксельные очки при Bitcrush)
+    if (pixelMode)
+    {
+        g.setColour (lineCol);
+        g.fillRect (-10.0f, -17.0f, 9.0f, 5.0f);
+        g.fillRect (3.0f, -17.0f, 9.0f, 5.0f);
+        g.drawLine (-1.0f, -15.0f, 3.0f, -15.0f, 1.5f);
+    }
+    else
+    {
+        g.setColour (lineCol);
+        g.fillEllipse (-10.0f, -18.0f, 6.0f, 8.0f);
+        g.fillEllipse (5.0f, -18.0f, 6.0f, 8.0f);
+
+        g.setColour (fillDark);
+        g.fillEllipse (-8.5f, -16.5f, 2.5f, 2.5f);
+        g.fillEllipse (6.5f, -16.5f, 2.5f, 2.5f);
+
+        // Кавайный ротик "w"
+        g.setColour (lineCol);
+        g.drawLine (-2.0f, -7.0f, 0.0f, -5.5f, 1.2f);
+        g.drawLine (0.0f, -5.5f, 2.0f, -7.0f, 1.2f);
+    }
 }
 
 void BlessMiniAudioProcessorEditor::drawMonochromeLiquidFrame (juce::Graphics& g, juce::Rectangle<float> bounds, float low, float high)
@@ -721,519 +1005,4 @@ void BlessMiniAudioProcessorEditor::drawMonochromeLiquidFrame (juce::Graphics& g
     float botH = isMiniMode ? 0.0f : 114.0f;
     float visH = h - topH - botH;
     float cx = w * 0.5f;
-    float cy = topH + visH * 0.5f;
-
-    juce::ColourGradient vignette (juce::Colours::transparentBlack, cx, cy,
-                                   juce::Colours::black.withAlpha (0.55f), 0.0f, topH, true);
-    g.setGradientFill (vignette);
-    g.fillRect (0.0f, topH, w, visH);
-
-    g.setColour (juce::Colours::white.withAlpha (0.07f));
-    float r1 = juce::jmin (w, visH) * 0.41f + low * 8.0f;
-    float r2 = r1 * 0.66f;
-    g.drawEllipse (cx - r1, cy - r1, r1 * 2.0f, r1 * 2.0f, 1.0f);
-    g.drawEllipse (cx - r2, cy - r2, r2 * 2.0f, r2 * 2.0f, 0.7f);
-}
-
-void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
-{
-    auto bounds = getLocalBounds().toFloat();
-    float w = bounds.getWidth();
-    float h = bounds.getHeight();
-
-    float vol   = static_cast<float> (knob1.getValue());
-    float low   = juce::jlimit (0.0f, 1.5f, audioProcessor.lowEnergy.load() * 3.8f * (0.85f + vol * 0.55f));
-    float high  = juce::jlimit (0.0f, 1.5f, audioProcessor.highEnergy.load() * 5.4f * (0.85f + vol * 0.55f));
-
-    drawMonochromeLiquidFrame (g, bounds, low, high);
-
-    float topH = isMiniMode ? 0.0f : 52.0f;
-    float botH = isMiniMode ? 0.0f : 114.0f;
-    float visH = h - topH - botH;
-    float cx = w * 0.5f;
-    float cy = topH + visH * 0.5f;
-
-    float ease = 1.0f - std::pow (1.0f - modeTransitionAnim, 3.0f);
-    float scale = (isMiniMode ? 0.52f : 1.0f) * (0.82f + 0.18f * ease);
-
-    // =========================================================================
-    // ОТРИСОВКА РЕЖИМА 1: СТЕКЛЯННАЯ 3D-ПРИЗМА
-    // =========================================================================
-    if (currentMode == 0)
-    {
-        float glowR = (38.0f + low * 42.0f) * scale;
-        juce::ColourGradient crystalCore (juce::Colours::white.withAlpha (0.45f * ease), cx, cy,
-                                          juce::Colours::transparentBlack, cx + glowR * 1.4f, cy + glowR * 1.4f, true);
-        g.setGradientFill (crystalCore);
-        g.fillEllipse (cx - glowR * 1.4f, cy - glowR * 1.4f, glowR * 2.8f, glowR * 2.8f);
-
-        struct ProjShard
-        {
-            juce::Point<float> p[3];
-            float depth;
-            float brightness;
-            float alpha;
-        };
-        std::vector<ProjShard> projList;
-        projList.reserve (shards.size());
-
-        float cosY = std::cos (prismRotY), sinY = std::sin (prismRotY);
-        float cosX = std::cos (prismRotX), sinX = std::sin (prismRotX);
-        float fov = 310.0f;
-
-        for (const auto& sh : shards)
-        {
-            ProjShard ps;
-            float avgZ = 0.0f;
-
-            float crx = std::cos (sh.rot.x), srx = std::sin (sh.rot.x);
-            float cry = std::cos (sh.rot.y), sry = std::sin (sh.rot.y);
-
-            for (int i = 0; i < 3; ++i)
-            {
-                Vec3 local = sh.homeVerts[i] - sh.centerHome;
-                float ly1 = local.y * crx - local.z * srx;
-                float lz1 = local.y * srx + local.z * crx;
-                float lx2 = local.x * cry - lz1 * sry;
-                float lz2 = local.x * sry + lz1 * cry;
-
-                Vec3 world = sh.centerHome + sh.offset + Vec3 { lx2, ly1, lz2 };
-
-                float wx1 = world.x * cosY - world.z * sinY;
-                float wz1 = world.x * sinY + world.z * cosY;
-                float wy2 = world.y * cosX - wz1 * sinX;
-                float wz2 = world.y * sinX + wz1 * cosX;
-
-                float persp = fov / (fov + wz2 + 165.0f);
-                ps.p[i] = { cx + wx1 * persp * scale * 1.55f,
-                            cy + wy2 * persp * scale * 1.55f };
-                avgZ += wz2;
-            }
-
-            ps.depth = avgZ / 3.0f;
-            float light = juce::jlimit (0.25f, 1.0f, 0.72f - ps.depth / 150.0f);
-            ps.brightness = light * sh.reflectivity;
-            ps.alpha = (0.32f + 0.42f * light) * ease;
-            projList.push_back (ps);
-        }
-
-        std::sort (projList.begin(), projList.end(), [] (const ProjShard& a, const ProjShard& b) { return a.depth > b.depth; });
-
-        for (const auto& ps : projList)
-        {
-            juce::Path tri;
-            tri.startNewSubPath (ps.p[0]);
-            tri.lineTo (ps.p[1]);
-            tri.lineTo (ps.p[2]);
-            tri.closeSubPath();
-
-            juce::ColourGradient glassFace (juce::Colours::white.withAlpha (ps.alpha), ps.p[0].x, ps.p[0].y,
-                                            juce::Colour::fromRGB (110, 115, 125).withAlpha (ps.alpha * 0.45f), ps.p[2].x, ps.p[2].y, false);
-            g.setGradientFill (glassFace);
-            g.fillPath (tri);
-
-            g.setColour (juce::Colours::white.withAlpha (juce::jlimit (0.15f, 0.92f, ps.brightness * 1.1f * ease)));
-            g.strokePath (tri, juce::PathStrokeType (1.1f));
-        }
-    }
-    // =========================================================================
-    // ОТРИСОВКА РЕЖИМА 2: СПИРАЛИ, КРИВЫЕ, ЗВЕЗДЫ, СЕРДЕЧКИ, КОТИКИ И КРЕСТЫ
-    // =========================================================================
-    else if (currentMode == 1)
-    {
-        for (const auto& sg : sigils)
-        {
-            float alpha = std::sin (sg.life * juce::MathConstants<float>::pi) * ease;
-            juce::Colour mainCol = sg.colour.withAlpha (alpha);
-            juce::Colour glowCol = sg.colour.withAlpha (alpha * 0.25f);
-
-            juce::Graphics::ScopedSaveState state (g);
-            g.addTransform (juce::AffineTransform::rotation (sg.rotation, sg.x, sg.y));
-
-            float r = sg.size * 0.5f;
-
-            if (sg.shapeType == 0)
-            {
-                juce::Path spiral;
-                const int segs = 18;
-                for (int i = 0; i <= segs; ++i)
-                {
-                    float frac = static_cast<float> (i) / segs;
-                    float a = frac * juce::MathConstants<float>::twoPi * 2.5f;
-                    float sr = r * frac;
-                    float px = sg.x + std::cos (a) * sr;
-                    float py = sg.y + std::sin (a) * sr;
-                    if (i == 0) spiral.startNewSubPath (px, py);
-                    else        spiral.lineTo (px, py);
-                }
-                g.setColour (glowCol);
-                g.strokePath (spiral, juce::PathStrokeType (4.0f));
-                g.setColour (mainCol);
-                g.strokePath (spiral, juce::PathStrokeType (1.8f));
-            }
-            else if (sg.shapeType == 1)
-            {
-                juce::Path squiggle;
-                for (int i = -4; i <= 4; ++i)
-                {
-                    float frac = static_cast<float> (i) / 4.0f;
-                    float px = sg.x + frac * r * 1.3f;
-                    float py = sg.y + std::sin (frac * 5.0f + sg.seed) * (r * 0.45f)
-                                    + ((i % 2 == 0) ? -r * 0.18f : r * 0.18f);
-                    if (i == -4) squiggle.startNewSubPath (px, py);
-                    else         squiggle.lineTo (px, py);
-                }
-                g.setColour (mainCol);
-                g.strokePath (squiggle, juce::PathStrokeType (2.2f, juce::PathStrokeType::mitered, juce::PathStrokeType::rounded));
-            }
-            else if (sg.shapeType == 2)
-            {
-                juce::Path star;
-                star.addStar ({ sg.x, sg.y }, 5, r * 0.38f, r, 0.0f);
-                g.setColour (glowCol);
-                g.fillPath (star);
-                g.setColour (mainCol);
-                g.strokePath (star, juce::PathStrokeType (1.8f));
-            }
-            else if (sg.shapeType == 3)
-            {
-                juce::Path heart;
-                for (int i = 0; i <= 32; ++i)
-                {
-                    float t = (static_cast<float> (i) / 32.0f) * juce::MathConstants<float>::twoPi;
-                    float hx = 16.0f * std::pow (std::sin (t), 3.0f);
-                    float hy = -(13.0f * std::cos (t) - 5.0f * std::cos (2.0f * t)
-                                 - 2.0f * std::cos (3.0f * t) - std::cos (4.0f * t));
-                    float px = sg.x + (hx / 17.0f) * r;
-                    float py = sg.y + (hy / 17.0f) * r;
-                    if (i == 0) heart.startNewSubPath (px, py);
-                    else        heart.lineTo (px, py);
-                }
-                heart.closeSubPath();
-                g.setColour (glowCol);
-                g.fillPath (heart);
-                g.setColour (mainCol);
-                g.strokePath (heart, juce::PathStrokeType (1.9f));
-            }
-            else if (sg.shapeType == 4)
-            {
-                juce::Path cat;
-                cat.startNewSubPath (sg.x - r * 0.72f, sg.y - r * 0.25f);
-                cat.lineTo          (sg.x - r * 0.78f, sg.y - r * 0.92f);
-                cat.lineTo          (sg.x - r * 0.26f, sg.y - r * 0.55f);
-                cat.lineTo          (sg.x + r * 0.26f, sg.y - r * 0.55f);
-                cat.lineTo          (sg.x + r * 0.78f, sg.y - r * 0.92f);
-                cat.lineTo          (sg.x + r * 0.72f, sg.y - r * 0.25f);
-                cat.quadraticTo     (sg.x + r * 0.85f, sg.y + r * 0.55f, sg.x, sg.y + r * 0.65f);
-                cat.quadraticTo     (sg.x - r * 0.85f, sg.y + r * 0.55f, sg.x - r * 0.72f, sg.y - r * 0.25f);
-                cat.closeSubPath();
-
-                g.setColour (glowCol);
-                g.fillPath (cat);
-                g.setColour (mainCol);
-                g.strokePath (cat, juce::PathStrokeType (1.8f));
-
-                g.fillEllipse (sg.x - r * 0.34f, sg.y - r * 0.14f, r * 0.16f, r * 0.22f);
-                g.fillEllipse (sg.x + r * 0.18f, sg.y - r * 0.14f, r * 0.16f, r * 0.22f);
-
-                g.fillEllipse (sg.x - r * 0.07f, sg.y + r * 0.12f, r * 0.14f, r * 0.10f);
-                g.drawLine (sg.x - r * 0.55f, sg.y + r * 0.14f, sg.x - r * 0.98f, sg.y + r * 0.08f, 1.2f);
-                g.drawLine (sg.x - r * 0.55f, sg.y + r * 0.26f, sg.x - r * 0.95f, sg.y + r * 0.32f, 1.2f);
-                g.drawLine (sg.x + r * 0.55f, sg.y + r * 0.14f, sg.x + r * 0.98f, sg.y + r * 0.08f, 1.2f);
-                g.drawLine (sg.x + r * 0.55f, sg.y + r * 0.26f, sg.x + r * 0.95f, sg.y + r * 0.32f, 1.2f);
-            }
-            else
-            {
-                float armW = r * 0.26f;
-                juce::Path cross;
-                cross.startNewSubPath (sg.x - armW * 0.5f, sg.y - r);
-                cross.lineTo          (sg.x + armW * 0.5f, sg.y - r);
-                cross.lineTo          (sg.x + armW * 0.5f, sg.y - r * 0.32f);
-                cross.lineTo          (sg.x + r * 0.72f, sg.y - r * 0.32f);
-                cross.lineTo          (sg.x + r * 0.72f, sg.y - r * 0.32f + armW);
-                cross.lineTo          (sg.x + armW * 0.5f, sg.y - r * 0.32f + armW);
-                cross.lineTo          (sg.x + armW * 0.5f, sg.y + r);
-                cross.lineTo          (sg.x - armW * 0.5f, sg.y + r);
-                cross.lineTo          (sg.x - armW * 0.5f, sg.y - r * 0.32f + armW);
-                cross.lineTo          (sg.x - r * 0.72f, sg.y - r * 0.32f + armW);
-                cross.lineTo          (sg.x - r * 0.72f, sg.y - r * 0.32f);
-                cross.lineTo          (sg.x - armW * 0.5f, sg.y - r * 0.32f);
-                cross.closeSubPath();
-
-                g.setColour (glowCol);
-                g.fillPath (cross);
-                g.setColour (mainCol);
-                g.strokePath (cross, juce::PathStrokeType (1.7f));
-            }
-        }
-    }
-    // =========================================================================
-    // ОТРИСОВКА РЕЖИМА 3: 4 УГЛОВЫЕ БАТАРЕИ ФЕЙЕРВЕРКОВ
-    // =========================================================================
-    else if (currentMode == 2)
-    {
-        for (const auto& sp : sparks)
-        {
-            float a = juce::jlimit (0.0f, 1.0f, sp.life) * ease;
-            g.setColour (sp.colour.withAlpha (a * 0.25f));
-            g.fillEllipse (sp.x - sp.size * 2.2f, sp.y - sp.size * 2.2f, sp.size * 4.4f, sp.size * 4.4f);
-
-            g.setColour (sp.colour.withAlpha (a));
-            g.fillEllipse (sp.x - sp.size * 0.5f, sp.y - sp.size * 0.5f, sp.size, sp.size);
-        }
-
-        for (const auto& r : rockets)
-        {
-            for (size_t t = 1; t < r.trail.size(); ++t)
-            {
-                float frac = static_cast<float> (t) / r.trail.size();
-                g.setColour (juce::Colour::fromHSV (r.hue, 0.7f, 1.0f, frac * 0.8f * ease));
-                g.drawLine (r.trail[t - 1].x, r.trail[t - 1].y, r.trail[t].x, r.trail[t].y, 2.5f * frac);
-            }
-            g.setColour (juce::Colours::white.withAlpha (ease));
-            g.fillEllipse (r.x - 3.0f, r.y - 3.0f, 6.0f, 6.0f);
-        }
-
-        float pad = isMiniMode ? 18.0f : 34.0f;
-        float corners[4][2] = {
-            { pad, topH + pad },
-            { w - pad, topH + pad },
-            { pad, topH + visH - pad },
-            { w - pad, topH + visH - pad }
-        };
-
-        for (int i = 0; i < 4; ++i)
-        {
-            float gx = corners[i][0];
-            float gy = corners[i][1];
-            float aimAngle = std::atan2 (cy - gy, cx - gx);
-            float rec = batteryRecoil[i] * 8.0f * scale;
-
-            juce::Graphics::ScopedSaveState state (g);
-            g.addTransform (juce::AffineTransform::rotation (aimAngle, gx, gy));
-
-            for (int b = -1; b <= 1; ++b)
-            {
-                float bOffset = b * 7.5f * scale;
-                float bLen = (28.0f - std::abs (b) * 3.0f) * scale;
-                float bThick = 5.2f * scale;
-
-                juce::ColourGradient barrelGrad (juce::Colour::fromRGB (240, 240, 245), gx, gy + bOffset - bThick * 0.5f,
-                                                 juce::Colour::fromRGB (55, 55, 62), gx, gy + bOffset + bThick * 0.5f, false);
-                g.setGradientFill (barrelGrad);
-                g.fillRoundedRectangle (gx - rec, gy + bOffset - bThick * 0.5f, bLen, bThick, 1.5f);
-
-                g.setColour (juce::Colours::white);
-                g.fillRect (gx + bLen - 3.0f * scale - rec, gy + bOffset - bThick * 0.6f, 3.0f * scale, bThick * 1.2f);
-            }
-
-            float armorW = 22.0f * scale;
-            float armorH = 26.0f * scale;
-            g.setColour (juce::Colour::fromRGB (24, 24, 28));
-            g.fillRoundedRectangle (gx - armorW * 0.5f, gy - armorH * 0.5f, armorW, armorH, 5.0f);
-            g.setColour (juce::Colour::fromRGB (220, 220, 228));
-            g.drawRoundedRectangle (gx - armorW * 0.5f, gy - armorH * 0.5f, armorW, armorH, 5.0f, 1.4f);
-
-            g.setColour (juce::Colours::white);
-            g.fillEllipse (gx - 3.0f * scale, gy - 3.0f * scale, 6.0f * scale, 6.0f * scale);
-        }
-    }
-    // =========================================================================
-    // ОТРИСОВКА РЕЖИМА 4: РЕАЛИСТИЧНАЯ СТЕНА, НАДПИСЬ "BLESS" И ДЕТАЛИЗИРОВАННЫЙ UZI
-    // =========================================================================
-    else
-    {
-        float wallX = w * 0.07f;
-        float wallY = topH + visH * 0.07f;
-        float wallW = w * 0.86f;
-        float wallH = visH * 0.54f;
-
-        g.setColour (juce::Colour::fromRGB (6, 6, 8));
-        g.fillRoundedRectangle (wallX - 4.0f, wallY - 4.0f, wallW + 8.0f, wallH + 8.0f, 5.0f);
-        g.setColour (juce::Colour::fromRGB (160, 160, 170).withAlpha (0.45f));
-        g.drawRoundedRectangle (wallX - 4.0f, wallY - 4.0f, wallW + 8.0f, wallH + 8.0f, 5.0f, 1.2f);
-
-        for (const auto& b : bricks)
-        {
-            float bx = wallX + b.normX * wallW;
-            float by = wallY + b.normY * wallH;
-            float bw = b.normW * wallW;
-            float bh = b.normH * wallH;
-
-            if (b.damage >= 1.0f && b.isLetterBless)
-            {
-                g.setColour (juce::Colours::white.withAlpha ((0.22f + high * 0.35f) * ease));
-                g.fillRect (bx - 2.0f, by - 2.0f, bw + 4.0f, bh + 4.0f);
-
-                juce::ColourGradient blessGlow (juce::Colours::white.withAlpha (ease), bx, by,
-                                                juce::Colour::fromRGB (195, 195, 205).withAlpha (ease), bx, by + bh, false);
-                g.setGradientFill (blessGlow);
-                g.fillRoundedRectangle (bx + 0.8f, by + 0.8f, bw - 1.6f, bh - 1.6f, 1.5f);
-            }
-            else
-            {
-                auto baseTone = static_cast<juce::uint8> (52 + b.shadeVar * 28);
-                juce::Colour brickCol = juce::Colour::fromRGB (baseTone, baseTone, static_cast<juce::uint8> (baseTone + 3));
-                if (b.hitFlash > 0.05f)
-                    brickCol = brickCol.interpolatedWith (juce::Colours::white, b.hitFlash);
-
-                g.setColour (brickCol.withAlpha (ease));
-                g.fillRect (bx, by, bw, bh);
-
-                g.setColour (juce::Colours::white.withAlpha (0.18f * ease));
-                g.fillRect (bx, by, bw, bh * 0.20f);
-                g.setColour (juce::Colours::black.withAlpha (0.48f * ease));
-                g.fillRect (bx, by + bh * 0.78f, bw, bh * 0.22f);
-                g.fillRect (bx + bw * 0.88f, by, bw * 0.12f, bh);
-            }
-        }
-
-        for (const auto& tr : tracers)
-        {
-            g.setColour (juce::Colours::white.withAlpha (tr.life * ease));
-            g.drawLine (tr.x1, tr.y1, tr.x2, tr.y2, 2.0f);
-        }
-
-        for (const auto& d : debris)
-        {
-            juce::Graphics::ScopedSaveState state (g);
-            g.addTransform (juce::AffineTransform::rotation (d.rot, d.x, d.y));
-            g.setColour (d.col.withAlpha (juce::jlimit (0.0f, 1.0f, d.life) * ease));
-
-            if (d.kind == 1)
-                g.fillRoundedRectangle (d.x - d.size * 0.65f, d.y - d.size * 0.25f, d.size * 1.3f, d.size * 0.5f, 1.0f);
-            else if (d.kind == 2)
-                g.fillEllipse (d.x - d.size * 0.3f, d.y - d.size * 0.3f, d.size * 0.6f, d.size * 0.6f);
-            else
-                g.fillRect (d.x - d.size * 0.5f, d.y - d.size * 0.5f, d.size, d.size);
-        }
-
-        float gunX = cx + (uziAimX - 0.5f) * (w * 0.34f);
-        float gunY = topH + visH * 0.83f + uziRecoil * 8.0f * scale;
-        float aimAngle = (uziAimX - 0.5f) * 0.42f;
-
-        juce::Graphics::ScopedSaveState gunState (g);
-        g.addTransform (juce::AffineTransform::rotation (aimAngle, gunX, gunY));
-
-        if (muzzleFlash > 0.08f)
-        {
-            float mfR = (18.0f + muzzleFlash * 22.0f) * scale;
-            juce::Path flashStar;
-            flashStar.addStar ({ gunX, gunY - 42.0f * scale }, 6, mfR * 0.3f, mfR, muzzleFlash * 0.5f);
-            g.setColour (juce::Colours::white.withAlpha (muzzleFlash * 0.85f));
-            g.fillPath (flashStar);
-        }
-
-        g.setColour (juce::Colour::fromRGB (75, 75, 82));
-        g.fillRect (gunX - 4.5f * scale, gunY - 40.0f * scale, 9.0f * scale, 18.0f * scale);
-        g.setColour (juce::Colour::fromRGB (180, 180, 190));
-        g.fillRect (gunX - 5.5f * scale, gunY - 26.0f * scale, 11.0f * scale, 4.0f * scale);
-
-        juce::ColourGradient uziBody (juce::Colour::fromRGB (195, 195, 205), gunX - 15.0f * scale, gunY,
-                                      juce::Colour::fromRGB (36, 36, 42), gunX + 15.0f * scale, gunY, false);
-        uziBody.addColour (0.5, juce::Colour::fromRGB (115, 115, 125));
-        g.setGradientFill (uziBody);
-        g.fillRoundedRectangle (gunX - 15.0f * scale, gunY - 22.0f * scale, 30.0f * scale, 42.0f * scale, 3.5f);
-
-        g.setColour (juce::Colour::fromRGB (210, 210, 220));
-        g.fillRect (gunX - 7.0f * scale, gunY - 21.0f * scale, 2.5f * scale, 5.0f * scale);
-        g.fillRect (gunX + 4.5f * scale, gunY - 21.0f * scale, 2.5f * scale, 5.0f * scale);
-        g.fillRect (gunX - 7.0f * scale, gunY + 12.0f * scale, 2.5f * scale, 5.0f * scale);
-        g.fillRect (gunX + 4.5f * scale, gunY + 12.0f * scale, 2.5f * scale, 5.0f * scale);
-
-        g.setColour (juce::Colour::fromRGB (20, 20, 24));
-        g.fillRect (gunX - 11.0f * scale, gunY - 14.0f * scale, 22.0f * scale, 3.0f * scale);
-        g.fillRect (gunX - 11.0f * scale, gunY - 8.0f * scale,  22.0f * scale, 3.0f * scale);
-
-        g.setColour (juce::Colour::fromRGB (12, 12, 14));
-        g.fillRect (gunX + 8.0f * scale, gunY - 4.0f * scale, 6.0f * scale, 11.0f * scale);
-
-        float boltY = gunY + (-2.0f + uziRecoil * 10.0f) * scale;
-        g.setColour (juce::Colours::white);
-        g.fillRoundedRectangle (gunX - 5.5f * scale, boltY, 11.0f * scale, 6.5f * scale, 2.0f);
-
-        g.setColour (juce::Colour::fromRGB (28, 28, 32));
-        g.fillRect (gunX - 7.5f * scale, gunY + 20.0f * scale, 15.0f * scale, 26.0f * scale);
-        g.setColour (juce::Colour::fromRGB (130, 130, 140));
-        g.drawRect (gunX - 7.5f * scale, gunY + 20.0f * scale, 15.0f * scale, 26.0f * scale, 1.0f);
-    }
-
-    // =========================================================================
-    // МОНОХРОМНЫЙ СЕРЕБРЯНЫЙ КОРПУС Y2K LIQUID GLASS И КАЛЛИГРАФИЯ
-    // =========================================================================
-    if (! isMiniMode)
-    {
-        juce::ColourGradient topGlass (juce::Colours::white.withAlpha (0.16f), 0.0f, 0.0f,
-                                       juce::Colour::fromRGB (16, 16, 20).withAlpha (0.88f), 0.0f, topH, false);
-        g.setGradientFill (topGlass);
-        g.fillRect (0.0f, 0.0f, w, topH);
-
-        juce::ColourGradient botGlass (juce::Colour::fromRGB (16, 16, 20).withAlpha (0.92f), 0.0f, h - botH,
-                                       juce::Colours::white.withAlpha (0.14f), 0.0f, h, false);
-        g.setGradientFill (botGlass);
-        g.fillRect (0.0f, h - botH, w, botH);
-
-        g.setColour (juce::Colours::white.withAlpha (0.55f));
-        g.drawHorizontalLine (static_cast<int> (topH), 0.0f, w);
-        g.drawHorizontalLine (static_cast<int> (h - botH), 0.0f, w);
-
-        float deckX = 16.0f;
-        float colW = (w - 32.0f) / 4.0f;
-        for (int i = 0; i < 4; ++i)
-        {
-            float barX = deckX + i * colW + 14.0f;
-            float barW = colW - 28.0f;
-            float barY = h - botH + 4.0f;
-            g.setColour (juce::Colours::white.withAlpha (0.15f));
-            g.fillRoundedRectangle (barX, barY, barW, 2.0f, 1.0f);
-
-            float fillW = juce::jlimit (0.0f, 1.0f, smoothKnobPos[i]) * barW;
-            g.setColour (juce::Colours::white.withAlpha (0.85f));
-            g.fillRoundedRectangle (barX, barY, fillW, 2.0f, 1.0f);
-        }
-
-        juce::Path miniScope;
-        float scopeX = 212.0f;
-        float scopeW = 92.0f;
-        float scopeY = topH * 0.5f;
-        for (int i = 0; i < 32; ++i)
-        {
-            float s = audioProcessor.waveform[(i * 8) % BlessMiniAudioProcessor::scopeSize].load (std::memory_order_relaxed);
-            float px = scopeX + (static_cast<float> (i) / 31.0f) * scopeW;
-            float py = scopeY + juce::jlimit (-12.0f, 12.0f, s * 22.0f);
-            if (i == 0) miniScope.startNewSubPath (px, py);
-            else        miniScope.lineTo (px, py);
-        }
-        g.setColour (juce::Colours::white.withAlpha (0.82f));
-        g.strokePath (miniScope, juce::PathStrokeType (1.3f));
-
-        g.setFont (makeCalligraphy (19.0f, true));
-        g.setColour (juce::Colours::white.withAlpha (0.25f));
-        g.drawText ("blessmini", 312, 13, 98, 26, juce::Justification::centred);
-        g.setColour (juce::Colours::white);
-        g.drawText ("blessmini", 311, 12, 98, 26, juce::Justification::centred);
-    }
-
-    if (modeTransitionAnim < 1.0f)
-    {
-        float flashAlpha = (1.0f - modeTransitionAnim) * 0.22f;
-        g.setColour (juce::Colours::white.withAlpha (flashAlpha));
-        g.fillRect (0.0f, topH, w, visH);
-    }
-
-    g.setColour (juce::Colours::white.withAlpha (0.78f));
-    g.drawRect (bounds.reduced (0.5f), 1.8f);
-
-    float rivetOffset = 6.5f;
-    float rivets[4][2] = {
-        { rivetOffset, rivetOffset },
-        { w - rivetOffset, rivetOffset },
-        { rivetOffset, h - rivetOffset },
-        { w - rivetOffset, h - rivetOffset }
-    };
-    for (auto& rv : rivets)
-    {
-        g.setColour (juce::Colours::white);
-        g.fillEllipse (rv[0] - 2.0f, rv[1] - 2.0f, 4.0f, 4.0f);
-    }
-}
+    float cy
