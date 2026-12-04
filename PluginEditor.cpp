@@ -2,75 +2,103 @@
 #include <cmath>
 #include <algorithm>
 
-void Y2KLiquidLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int width, int height,
-                                             float sliderPos, float rotaryStartAngle, float rotaryEndAngle,
-                                             juce::Slider&)
+static juce::Font makeCalligraphy (float size, bool bold)
+{
+    juce::FontOptions opts ("Georgia", size, bold ? (juce::Font::bold | juce::Font::italic) : juce::Font::italic);
+    return juce::Font (opts);
+}
+
+void MonochromeCalligraphyLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int width, int height,
+                                                         float sliderPos, float rotaryStartAngle, float rotaryEndAngle,
+                                                         juce::Slider&)
 {
     auto bounds = juce::Rectangle<float> ((float) x, (float) y, (float) width, (float) height).reduced (3.0f);
     float radius = juce::jmin (bounds.getWidth(), bounds.getHeight()) * 0.5f;
     auto centre = bounds.getCentre();
     float angle = rotaryStartAngle + sliderPos * (rotaryEndAngle - rotaryStartAngle);
 
-    g.setColour (juce::Colour::fromRGB (180, 225, 255).withAlpha (0.14f));
-    g.fillEllipse (centre.x - radius - 2.0f, centre.y - radius - 2.0f, (radius + 2.0f) * 2.0f, (radius + 2.0f) * 2.0f);
+    // 1. Внешняя мягкая тень и серебряный обод
+    g.setColour (juce::Colours::black.withAlpha (0.65f));
+    g.fillEllipse (centre.x - radius + 1.5f, centre.y - radius + 2.5f, radius * 2.0f, radius * 2.0f);
 
-    juce::ColourGradient chromeRim (juce::Colour::fromRGB (255, 255, 255), centre.x - radius, centre.y - radius,
-                                    juce::Colour::fromRGB (65, 78, 98), centre.x + radius, centre.y + radius, false);
-    chromeRim.addColour (0.35, juce::Colour::fromRGB (195, 212, 232));
-    chromeRim.addColour (0.65, juce::Colour::fromRGB (110, 126, 150));
-    chromeRim.addColour (0.85, juce::Colour::fromRGB (235, 245, 255));
-    g.setGradientFill (chromeRim);
+    juce::ColourGradient outerBezel (juce::Colour::fromRGB (245, 245, 248), centre.x - radius, centre.y - radius,
+                                     juce::Colour::fromRGB (45, 45, 50), centre.x + radius, centre.y + radius, false);
+    outerBezel.addColour (0.4, juce::Colour::fromRGB (175, 175, 182));
+    outerBezel.addColour (0.7, juce::Colour::fromRGB (85, 85, 92));
+    g.setGradientFill (outerBezel);
     g.fillEllipse (centre.x - radius, centre.y - radius, radius * 2.0f, radius * 2.0f);
 
+    // 2. Шкала делений вокруг ручки (11 рисок)
+    for (int i = 0; i <= 10; ++i)
+    {
+        float frac = static_cast<float> (i) / 10.0f;
+        float tickA = rotaryStartAngle + frac * (rotaryEndAngle - rotaryStartAngle);
+        bool lit = frac <= sliderPos + 0.01f;
+        float rIn = radius * 0.80f;
+        float rOut = radius * 0.94f;
+        g.setColour (lit ? juce::Colours::white : juce::Colour::fromRGB (90, 90, 95));
+        g.drawLine (centre.x + std::sin (tickA) * rIn, centre.y - std::cos (tickA) * rIn,
+                    centre.x + std::sin (tickA) * rOut, centre.y - std::cos (tickA) * rOut, lit ? 1.6f : 1.0f);
+    }
+
+    // 3. Внутренний обсидиановый диск ручки с сатиновым бликом
     float innerR = radius * 0.72f;
-    juce::ColourGradient glassGrad (juce::Colour::fromRGB (35, 45, 65), centre.x, centre.y - innerR,
-                                    juce::Colour::fromRGB (10, 14, 22), centre.x, centre.y + innerR, false);
-    g.setGradientFill (glassGrad);
+    juce::ColourGradient obsidianKnob (juce::Colour::fromRGB (58, 58, 64), centre.x - innerR * 0.5f, centre.y - innerR,
+                                       juce::Colour::fromRGB (12, 12, 15), centre.x + innerR * 0.5f, centre.y + innerR, false);
+    g.setGradientFill (obsidianKnob);
     g.fillEllipse (centre.x - innerR, centre.y - innerR, innerR * 2.0f, innerR * 2.0f);
 
-    g.setColour (juce::Colours::white.withAlpha (0.38f));
-    g.fillEllipse (centre.x - innerR * 0.65f, centre.y - innerR * 0.82f, innerR * 1.3f, innerR * 0.65f);
+    // Стеклянный блик сверху
+    g.setColour (juce::Colours::white.withAlpha (0.28f));
+    g.fillEllipse (centre.x - innerR * 0.62f, centre.y - innerR * 0.80f, innerR * 1.24f, innerR * 0.58f);
 
+    // 4. Яркая белая дуга активного значения
     juce::Path valueArc;
-    valueArc.addCentredArc (centre.x, centre.y, radius * 0.86f, radius * 0.86f,
+    valueArc.addCentredArc (centre.x, centre.y, radius * 0.87f, radius * 0.87f,
                             0.0f, rotaryStartAngle, angle, true);
-    g.setColour (juce::Colour::fromRGB (0, 245, 255));
-    g.strokePath (valueArc, juce::PathStrokeType (2.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    g.setColour (juce::Colours::white.withAlpha (0.92f));
+    g.strokePath (valueArc, juce::PathStrokeType (2.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
+    // 5. Тонкая серебряная стрелка-индикатор
     juce::Path pointer;
-    pointer.addRoundedRectangle (-1.8f, -innerR + 1.5f, 3.6f, innerR * 0.58f, 1.8f);
+    pointer.addRoundedRectangle (-1.5f, -innerR + 2.0f, 3.0f, innerR * 0.56f, 1.5f);
     pointer.applyTransform (juce::AffineTransform::rotation (angle).translated (centre.x, centre.y));
     g.setColour (juce::Colours::white);
     g.fillPath (pointer);
 }
 
-void Y2KLiquidLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& button,
-                                                 const juce::Colour&,
-                                                 bool isHighlighted, bool isDown)
+void MonochromeCalligraphyLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& button,
+                                                             const juce::Colour&,
+                                                             bool isHighlighted, bool isDown)
 {
     auto bounds = button.getLocalBounds().toFloat().reduced (0.5f);
-    float corner = bounds.getHeight() * 0.45f;
+    float corner = bounds.getHeight() * 0.48f;
 
-    juce::ColourGradient glassBtn (juce::Colour::fromRGB (235, 244, 255).withAlpha (isHighlighted ? 0.45f : 0.30f),
+    juce::ColourGradient pillGrad (juce::Colour::fromRGB (240, 240, 245).withAlpha (isHighlighted ? 0.34f : 0.20f),
                                    0.0f, bounds.getY(),
-                                   juce::Colour::fromRGB (95, 115, 145).withAlpha (isDown ? 0.55f : 0.35f),
+                                   juce::Colour::fromRGB (35, 35, 40).withAlpha (isDown ? 0.75f : 0.55f),
                                    0.0f, bounds.getBottom(), false);
-    g.setGradientFill (glassBtn);
+    g.setGradientFill (pillGrad);
     g.fillRoundedRectangle (bounds, corner);
 
-    auto gloss = bounds.reduced (2.0f, 1.5f);
-    gloss.setHeight (gloss.getHeight() * 0.45f);
-    g.setColour (juce::Colours::white.withAlpha (0.35f));
+    auto gloss = bounds.reduced (3.0f, 1.5f);
+    gloss.setHeight (gloss.getHeight() * 0.42f);
+    g.setColour (juce::Colours::white.withAlpha (0.28f));
     g.fillRoundedRectangle (gloss, corner * 0.7f);
 
-    g.setColour (juce::Colour::fromRGB (210, 230, 255).withAlpha (0.8f));
-    g.drawRoundedRectangle (bounds, corner, 1.2f);
+    g.setColour (juce::Colours::white.withAlpha (isHighlighted ? 0.90f : 0.60f));
+    g.drawRoundedRectangle (bounds, corner, 1.1f);
+}
+
+juce::Font BlessMiniAudioProcessorEditor::getCalligraphyFont (float size, bool bold) const
+{
+    return makeCalligraphy (size, bold);
 }
 
 BlessMiniAudioProcessorEditor::BlessMiniAudioProcessorEditor (BlessMiniAudioProcessor& p)
     : AudioProcessorEditor (&p), audioProcessor (p)
 {
-    setLookAndFeel (&y2kLnf);
+    setLookAndFeel (&monoLnf);
 
     auto initKnob = [this] (juce::Slider& s, juce::Label& l, juce::Label& vl, int index)
     {
@@ -87,7 +115,7 @@ BlessMiniAudioProcessorEditor::BlessMiniAudioProcessorEditor (BlessMiniAudioProc
             else if (index == 3) audioProcessor.paramModeSpec.store (static_cast<float> (v));
 
             if (index == 2)
-                vl.setText ((v >= 0 ? "+" : "") + juce::String (v, 1) + "st", juce::dontSendNotification);
+                vl.setText ((v >= 0 ? "+" : "") + juce::String (v, 1) + " st", juce::dontSendNotification);
             else if (index == 1)
                 vl.setText (juce::String (static_cast<int> (v * 100)) + "%", juce::dontSendNotification);
             else
@@ -96,13 +124,13 @@ BlessMiniAudioProcessorEditor::BlessMiniAudioProcessorEditor (BlessMiniAudioProc
         addAndMakeVisible (s);
 
         l.setJustificationType (juce::Justification::centred);
-        l.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 10.0f, juce::Font::bold)));
-        l.setColour (juce::Label::textColourId, juce::Colour::fromRGB (235, 245, 255));
+        l.setFont (makeCalligraphy (13.0f, true));
+        l.setColour (juce::Label::textColourId, juce::Colour::fromRGB (240, 240, 245));
         addAndMakeVisible (l);
 
         vl.setJustificationType (juce::Justification::centred);
-        vl.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 9.0f, juce::Font::plain)));
-        vl.setColour (juce::Label::textColourId, juce::Colour::fromRGB (0, 245, 255));
+        vl.setFont (makeCalligraphy (11.0f, false));
+        vl.setColour (juce::Label::textColourId, juce::Colour::fromRGB (185, 185, 195));
         addAndMakeVisible (vl);
     };
 
@@ -118,21 +146,22 @@ BlessMiniAudioProcessorEditor::BlessMiniAudioProcessorEditor (BlessMiniAudioProc
     };
     addAndMakeVisible (modeButton);
 
-    miniButton.setButtonText ("MINI");
-    miniButton.setColour (juce::TextButton::textColourOffId, juce::Colour::fromRGB (0, 245, 255));
+    miniButton.setButtonText ("Mini");
+    miniButton.setColour (juce::TextButton::textColourOffId, juce::Colour::fromRGB (230, 230, 235));
     miniButton.onClick = [this]
     {
         isMiniMode = ! isMiniMode;
-        miniButton.setButtonText (isMiniMode ? "MAX" : "MINI");
-        setSize (isMiniMode ? 220 : 480, isMiniMode ? 220 : 540);
+        miniButton.setButtonText (isMiniMode ? "Full" : "Mini");
+        modeTransitionAnim = 0.0f;
+        setSize (isMiniMode ? 225 : 490, isMiniMode ? 225 : 550);
     };
     addAndMakeVisible (miniButton);
 
-    initVoxelSphere();
+    initGlassPrism();
     initBrickWall();
     switchMode (0);
 
-    setSize (480, 540);
+    setSize (490, 550);
     startTimerHz (60);
 }
 
@@ -141,34 +170,60 @@ BlessMiniAudioProcessorEditor::~BlessMiniAudioProcessorEditor()
     setLookAndFeel (nullptr);
 }
 
-void BlessMiniAudioProcessorEditor::initVoxelSphere()
+void BlessMiniAudioProcessorEditor::initGlassPrism()
 {
-    voxels.clear();
-    const int grid = 11;
-    const float spacing = 10.2f;
-    const float maxR = 50.0f;
+    shards.clear();
+    // Строим детализированную двухпирамидальную (октаэдрическую) 3D-призму, разбитую на 64 треугольных осколка
+    const int rings = 4;
+    const int sectors = 8;
+    const float maxR = 68.0f;
+    const float maxH = 92.0f;
 
-    for (int x = -grid / 2; x <= grid / 2; ++x)
+    auto getSurfacePoint = [&] (int ringIdx, int secIdx) -> juce::Vector3D<float>
     {
-        for (int y = -grid / 2; y <= grid / 2; ++y)
-        {
-            for (int z = -grid / 2; z <= grid / 2; ++z)
-            {
-                float fx = x * spacing;
-                float fy = y * spacing;
-                float fz = z * spacing;
-                float dist = std::sqrt (fx * fx + fy * fy + fz * fz);
+        float t = static_cast<float> (ringIdx) / rings; // 0..1 от вершины до экватора
+        float r = maxR * t;
+        float y = maxH * (1.0f - t);
+        float a = (static_cast<float> (secIdx) / sectors) * juce::MathConstants<float>::twoPi;
+        return { std::cos (a) * r, y, std::sin (a) * r };
+    };
 
-                if (dist <= maxR && dist >= maxR * 0.45f)
+    for (int hemi = 0; hemi < 2; ++hemi)
+    {
+        float ySign = (hemi == 0) ? -1.0f : 1.0f;
+        for (int r = 0; r < rings; ++r)
+        {
+            for (int s = 0; s < sectors; ++s)
+            {
+                auto p00 = getSurfacePoint (r, s);
+                auto p01 = getSurfacePoint (r, s + 1);
+                auto p10 = getSurfacePoint (r + 1, s);
+                auto p11 = getSurfacePoint (r + 1, s + 1);
+
+                p00.y *= ySign; p01.y *= ySign;
+                p10.y *= ySign; p11.y *= ySign;
+
+                auto addTri = [&] (juce::Vector3D<float> a, juce::Vector3D<float> b, juce::Vector3D<float> c)
                 {
-                    Voxel v;
-                    v.hx = v.x = fx;
-                    v.hy = v.y = fy;
-                    v.hz = v.z = fz;
-                    v.vx = v.vy = v.vz = 0.0f;
-                    v.size = 8.4f;
-                    v.shade = (std::abs (x * 2) + std::abs (y) + std::abs (z * 3)) % 3;
-                    voxels.push_back (v);
+                    PrismShard sh;
+                    sh.homeVerts = { a, b, c };
+                    sh.centerHome = (a + b + c) / 3.0f;
+                    sh.offset = { 0.0f, 0.0f, 0.0f };
+                    sh.vel = { 0.0f, 0.0f, 0.0f };
+                    sh.rot = { 0.0f, 0.0f, 0.0f };
+                    sh.vrot = { 0.0f, 0.0f, 0.0f };
+                    sh.reflectivity = 0.45f + rng.nextFloat() * 0.55f;
+                    shards.push_back (sh);
+                };
+
+                if (r == 0)
+                {
+                    addTri (p00, p10, p11);
+                }
+                else
+                {
+                    addTri (p00, p10, p11);
+                    addTri (p00, p11, p01);
                 }
             }
         }
@@ -179,7 +234,7 @@ void BlessMiniAudioProcessorEditor::initBrickWall()
 {
     bricks.clear();
     const int cols = 25;
-    const int rows = 9;
+    const int rows = 10;
     const char* blessMap[5] = {
         "11101000111100111001110",
         "10011000100001000010000",
@@ -193,16 +248,17 @@ void BlessMiniAudioProcessorEditor::initBrickWall()
 
     for (int r = 0; r < rows; ++r)
     {
-        float rowOffset = (r % 2 == 1) ? (bw * 0.45f) : 0.0f;
+        float rowOffset = (r % 2 == 1) ? (bw * 0.42f) : 0.0f;
         for (int c = 0; c < cols; ++c)
         {
             Brick b;
             b.normX = c * bw + rowOffset;
             b.normY = r * bh;
-            b.normW = bw * 0.94f;
-            b.normH = bh * 0.88f;
+            b.normW = bw * 0.93f;
+            b.normH = bh * 0.86f;
             b.damage = 0.0f;
             b.hitFlash = 0.0f;
+            b.shadeVar = rng.nextFloat();
             b.isLetterBless = false;
 
             if (r >= 2 && r <= 6 && c >= 1 && c <= 23)
@@ -220,18 +276,19 @@ void BlessMiniAudioProcessorEditor::switchMode (int newMode)
 {
     currentMode = newMode;
     audioProcessor.activeMode.store (currentMode);
+    modeTransitionAnim = 0.0f; // Запуск плавной анимации перехода
 
     const char* modeTitles[4] = {
-        "01 // 3D VOXEL ORB",
-        "02 // SACRED KALEIDO",
-        "03 // FIREWORK BATTERY",
-        "04 // UZI BLESS WALL"
+        "I. Glass Prism",
+        "II. Neo Pop-Sigils",
+        "III. Sky Battery",
+        "IV. Uzi Bless Wall"
     };
     modeButton.setButtonText (modeTitles[currentMode]);
 
-    label1.setText ("VOLUME", juce::dontSendNotification);
-    label2.setText ("REVERB", juce::dontSendNotification);
-    label3.setText ("PITCH",  juce::dontSendNotification);
+    label1.setText ("Volume", juce::dontSendNotification);
+    label2.setText ("Reverb", juce::dontSendNotification);
+    label3.setText ("Pitch",  juce::dontSendNotification);
 
     knob1.setRange (0.0, 2.0, 0.01);
     knob2.setRange (0.0, 1.0, 0.01);
@@ -239,25 +296,25 @@ void BlessMiniAudioProcessorEditor::switchMode (int newMode)
 
     if (currentMode == 0)
     {
-        label4.setText ("SHATTER", juce::dontSendNotification);
+        label4.setText ("Fracture", juce::dontSendNotification);
         knob4.setRange (0.3, 3.0, 0.01);
     }
     else if (currentMode == 1)
     {
-        label4.setText ("COMPLEX", juce::dontSendNotification);
+        label4.setText ("Density", juce::dontSendNotification);
         knob4.setRange (0.4, 2.8, 0.01);
-        patterns.clear();
+        sigils.clear();
     }
     else if (currentMode == 2)
     {
-        label4.setText ("BURST", juce::dontSendNotification);
+        label4.setText ("Burst", juce::dontSendNotification);
         knob4.setRange (0.4, 2.8, 0.01);
         rockets.clear();
         sparks.clear();
     }
     else
     {
-        label4.setText ("FIRERATE", juce::dontSendNotification);
+        label4.setText ("FireRate", juce::dontSendNotification);
         knob4.setRange (0.4, 3.0, 0.01);
         initBrickWall();
         debris.clear();
@@ -296,18 +353,18 @@ void BlessMiniAudioProcessorEditor::resized()
     valLabel3.setVisible (true); valLabel4.setVisible (true);
     modeButton.setVisible (true);
 
-    auto topBar = area.removeFromTop (48).reduced (14, 10);
-    modeButton.setBounds (topBar.removeFromLeft (195));
+    auto topBar = area.removeFromTop (52).reduced (16, 11);
+    modeButton.setBounds (topBar.removeFromLeft (185));
     miniButton.setBounds (topBar.removeFromRight (64));
 
-    auto bottomDeck = area.removeFromBottom (108).reduced (14, 8);
+    auto bottomDeck = area.removeFromBottom (114).reduced (16, 8);
     int colW = bottomDeck.getWidth() / 4;
 
     auto layoutCol = [&] (juce::Slider& s, juce::Label& l, juce::Label& vl)
     {
-        auto col = bottomDeck.removeFromLeft (colW).reduced (3, 0);
-        l.setBounds (col.removeFromBottom (14));
-        vl.setBounds (col.removeFromBottom (13));
+        auto col = bottomDeck.removeFromLeft (colW).reduced (4, 0);
+        l.setBounds (col.removeFromBottom (16));
+        vl.setBounds (col.removeFromBottom (14));
         s.setBounds (col);
     };
 
@@ -319,10 +376,24 @@ void BlessMiniAudioProcessorEditor::resized()
 
 void BlessMiniAudioProcessorEditor::timerCallback()
 {
+    // Плавный прогресс анимации переключения режима
+    if (modeTransitionAnim < 1.0f)
+        modeTransitionAnim = juce::jmin (1.0f, modeTransitionAnim + 0.065f);
+
     float vol      = static_cast<float> (knob1.getValue());
     float rev      = static_cast<float> (knob2.getValue());
     float pitch    = static_cast<float> (knob3.getValue());
     float modeSpec = static_cast<float> (knob4.getValue());
+
+    // Плавная инерция индикаторов микшеров
+    float targetPos[4] = {
+        vol / 2.0f,
+        rev,
+        (pitch + 12.0f) / 24.0f,
+        static_cast<float> ((knob4.getValue() - knob4.getMinimum()) / (knob4.getMaximum() - knob4.getMinimum()))
+    };
+    for (int i = 0; i < 4; ++i)
+        smoothKnobPos[i] += (targetPos[i] - smoothKnobPos[i]) * 0.25f;
 
     float sensMult = 0.85f + vol * 0.55f;
     float low  = juce::jlimit (0.0f, 1.5f, audioProcessor.lowEnergy.load() * 3.8f * sensMult);
@@ -334,69 +405,99 @@ void BlessMiniAudioProcessorEditor::timerCallback()
     phase += (0.032f + high * 0.16f) * pitchSpeed;
 
     auto bounds = getLocalBounds().toFloat();
-    float topH = isMiniMode ? 0.0f : 48.0f;
-    float botH = isMiniMode ? 0.0f : 108.0f;
+    float topH = isMiniMode ? 0.0f : 52.0f;
+    float botH = isMiniMode ? 0.0f : 114.0f;
     float visW = bounds.getWidth();
     float visH = bounds.getHeight() - topH - botH;
     float cx = visW * 0.5f;
     float cy = topH + visH * 0.5f;
 
+    // =========================================================================
+    // РЕЖИМ 1: СТЕКЛЯННАЯ 3D-ПРИЗМА (РАЗЛЕТАЕТСЯ НА ОСКОЛКИ В ТАКТ МЕЛОДИИ)
+    // =========================================================================
     if (currentMode == 0)
     {
-        rotY += (0.020f + high * 0.065f) * pitchSpeed;
-        rotX += (0.011f + low * 0.035f) * pitchSpeed;
+        prismRotY += (0.016f + high * 0.055f) * pitchSpeed;
+        prismRotX = 0.24f + std::sin (phase * 0.4f) * 0.18f;
 
-        bool explode = (lowDelta > 0.12f && low > 0.25f);
-        float springK = 0.042f * (1.1f - rev * 0.45f);
+        bool shatter = (lowDelta > 0.11f && low > 0.22f) || (highDelta > 0.13f && high > 0.28f);
+        float springK = 0.045f * (1.15f - rev * 0.45f);
 
-        for (auto& v : voxels)
+        for (auto& sh : shards)
         {
-            if (explode && rng.nextFloat() < 0.78f)
+            if (shatter && rng.nextFloat() < 0.82f)
             {
-                float len = std::sqrt (v.hx * v.hx + v.hy * v.hy + v.hz * v.hz) + 0.001f;
-                float impulse = (3.2f + low * 7.2f) * modeSpec * (0.65f + rng.nextFloat() * 0.7f);
-                v.vx += (v.hx / len) * impulse + (rng.nextFloat() - 0.5f) * 2.5f;
-                v.vy += (v.hy / len) * impulse + (rng.nextFloat() - 0.5f) * 2.5f;
-                v.vz += (v.hz / len) * impulse + (rng.nextFloat() - 0.5f) * 2.5f;
+                float len = sh.centerHome.length() + 0.001f;
+                auto dir = sh.centerHome / len;
+                float impulse = (3.5f + (low + high) * 6.5f) * modeSpec * (0.6f + rng.nextFloat() * 0.8f);
+
+                sh.vel += dir * impulse + juce::Vector3D<float> ((rng.nextFloat() - 0.5f) * 2.2f,
+                                                                 (rng.nextFloat() - 0.5f) * 2.2f,
+                                                                 (rng.nextFloat() - 0.5f) * 2.2f);
+                sh.vrot += juce::Vector3D<float> ((rng.nextFloat() - 0.5f) * 0.22f,
+                                                  (rng.nextFloat() - 0.5f) * 0.22f,
+                                                  (rng.nextFloat() - 0.5f) * 0.22f);
             }
 
-            v.vx = (v.vx + (v.hx - v.x) * springK) * 0.88f;
-            v.vy = (v.vy + (v.hy - v.y) * springK) * 0.88f;
-            v.vz = (v.vz + (v.hz - v.z) * springK) * 0.88f;
+            sh.vel = (sh.vel - sh.offset * springK) * 0.87f;
+            sh.offset += sh.vel;
 
-            v.x += v.vx;
-            v.y += v.vy;
-            v.z += v.vz;
+            sh.vrot = (sh.vrot - sh.rot * (springK * 1.3f)) * 0.85f;
+            sh.rot += sh.vrot;
         }
     }
+    // =========================================================================
+    // РЕЖИМ 2: СПИРАЛИ, КРИВЫЕ, ЗВЕЗДЫ, СЕРДЕЧКИ, КОТИКИ И КРЕСТЫ РАЗНЫХ ЦВЕТОВ
+    // =========================================================================
     else if (currentMode == 1)
     {
-        bool spawn = (lowDelta > 0.10f || highDelta > 0.10f || rng.nextFloat() < (0.14f + high * 0.35f) * modeSpec);
-        if (spawn && patterns.size() < 16)
+        bool spawn = (lowDelta > 0.09f || highDelta > 0.09f || rng.nextFloat() < (0.16f + (low + high) * 0.35f) * modeSpec);
+        if (spawn && sigils.size() < 26)
         {
-            KaleidoPattern kp;
-            kp.radius = (45.0f + low * 115.0f + rng.nextFloat() * 45.0f) * (isMiniMode ? 0.52f : 1.0f);
-            kp.rotation = rng.nextFloat() * juce::MathConstants<float>::twoPi;
-            kp.rotSpeed = (rng.nextBool() ? 1.0f : -1.0f) * (0.01f + high * 0.04f) * pitchSpeed;
-            kp.petals = 5 + rng.nextInt (9);
-            kp.maurerStep = 19 + rng.nextInt (65);
-            kp.life = 0.01f;
-            kp.hue = std::fmod (phase * 0.15f + rng.nextFloat() * 0.4f, 1.0f);
-            kp.styleType = rng.nextInt (3);
-            patterns.push_back (kp);
+            PopSigil sg;
+            float angle = rng.nextFloat() * juce::MathConstants<float>::twoPi;
+            float dist = rng.nextFloat() * (juce::jmin (visW, visH) * 0.36f);
+            sg.x = cx + std::cos (angle) * dist;
+            sg.y = cy + std::sin (angle) * dist;
+
+            float drift = 0.6f + high * 1.8f;
+            sg.vx = std::cos (angle) * drift;
+            sg.vy = std::sin (angle) * drift;
+
+            sg.size = 4.0f;
+            sg.targetSize = (24.0f + low * 38.0f + rng.nextFloat() * 22.0f) * (isMiniMode ? 0.52f : 1.0f);
+            sg.rotation = (rng.nextFloat() - 0.5f) * 0.9f;
+            sg.rotSpeed = (rng.nextBool() ? 1.0f : -1.0f) * (0.012f + high * 0.045f) * pitchSpeed;
+            sg.life = 0.0f;
+            sg.shapeType = rng.nextInt (6); // 0..5: спираль, кривая, звезда, сердце, котик, крест
+            sg.seed = rng.nextFloat() * 10.0f;
+
+            // Цвет зависит от баланса низких/высоких частот и текущей фазы мелодии
+            float spectralBalance = juce::jlimit (0.0f, 1.0f, high / (low + high + 0.001f));
+            float hue = std::fmod (spectralBalance * 0.72f + phase * 0.14f + rng.nextFloat() * 0.12f, 1.0f);
+            sg.colour = juce::Colour::fromHSV (hue, 0.85f, 1.0f, 1.0f);
+
+            sigils.push_back (sg);
         }
 
-        float decay = 0.016f * (1.25f - rev * 0.65f);
-        for (auto it = patterns.begin(); it != patterns.end();)
+        float decay = 0.017f * (1.25f - rev * 0.6f);
+        for (auto it = sigils.begin(); it != sigils.end();)
         {
             it->life += decay;
+            it->x += it->vx;
+            it->y += it->vy;
             it->rotation += it->rotSpeed;
+            it->size += (it->targetSize - it->size) * 0.14f;
+
             if (it->life >= 1.0f)
-                it = patterns.erase (it);
+                it = sigils.erase (it);
             else
                 ++it;
         }
     }
+    // =========================================================================
+    // РЕЖИМ 3: 4 УГЛОВЫЕ БАТАРЕИ ФЕЙЕРВЕРКОВ
+    // =========================================================================
     else if (currentMode == 2)
     {
         for (auto& rec : batteryRecoil)
@@ -486,20 +587,23 @@ void BlessMiniAudioProcessorEditor::timerCallback()
                 ++it;
         }
     }
+    // =========================================================================
+    // РЕЖИМ 4: UZI ПРОБИВАЕТ ДЕТАЛИЗИРОВАННУЮ СТЕНУ -> НАДПИСЬ "BLESS"
+    // =========================================================================
     else
     {
         uziRecoil *= 0.72f;
-        muzzleFlash *= 0.55f;
+        muzzleFlash *= 0.52f;
         if (shotCooldown > 0)
             shotCooldown--;
 
         for (auto& b : bricks)
-            b.hitFlash *= 0.82f;
+            b.hitFlash *= 0.80f;
 
         float signal = std::max (low, high);
         int minDelay = juce::jmax (1, static_cast<int> (5.0f / modeSpec));
 
-        if (signal > 0.16f && shotCooldown == 0)
+        if (signal > 0.15f && shotCooldown == 0)
         {
             shotCooldown = minDelay;
             uziRecoil = 1.0f;
@@ -514,7 +618,7 @@ void BlessMiniAudioProcessorEditor::timerCallback()
 
             if (blessTargets.empty())
             {
-                if (rng.nextFloat() < 0.05f)
+                if (rng.nextFloat() < 0.04f)
                     initBrickWall();
             }
             else
@@ -524,48 +628,52 @@ void BlessMiniAudioProcessorEditor::timerCallback()
                 tb.damage = 1.0f;
                 tb.hitFlash = 1.0f;
 
-                float wallX = visW * 0.08f;
-                float wallY = topH + visH * 0.08f;
-                float wallW = visW * 0.84f;
+                float wallX = visW * 0.07f;
+                float wallY = topH + visH * 0.07f;
+                float wallW = visW * 0.86f;
                 float wallH = visH * 0.54f;
 
                 float hitX = wallX + (tb.normX + tb.normW * 0.5f) * wallW;
                 float hitY = wallY + (tb.normY + tb.normH * 0.5f) * wallH;
 
-                uziAimX += (tb.normX + tb.normW * 0.5f - uziAimX) * 0.45f;
-                uziAimY += (tb.normY + tb.normH * 0.5f - uziAimY) * 0.45f;
+                uziAimX += (tb.normX + tb.normW * 0.5f - uziAimX) * 0.48f;
+                uziAimY += (tb.normY + tb.normH * 0.5f - uziAimY) * 0.48f;
 
-                float gunX = cx + (uziAimX - 0.5f) * (visW * 0.35f);
-                float gunY = topH + visH * 0.84f;
+                float gunX = cx + (uziAimX - 0.5f) * (visW * 0.34f);
+                float gunY = topH + visH * 0.83f;
 
-                tracers.push_back ({ gunX, gunY - 18.0f, hitX, hitY, 1.0f });
+                tracers.push_back ({ gunX, gunY - 24.0f, hitX, hitY, 1.0f });
 
+                // Вылет гильзы из окна выброса затвора UZI вправо
                 Debris shell;
-                shell.x = gunX + 12.0f;
+                shell.x = gunX + 14.0f;
                 shell.y = gunY - 4.0f;
-                shell.vx = 2.5f + rng.nextFloat() * 3.0f;
-                shell.vy = -3.5f - rng.nextFloat() * 2.5f;
+                shell.vx = 2.6f + rng.nextFloat() * 3.2f;
+                shell.vy = -3.8f - rng.nextFloat() * 2.4f;
                 shell.rot = 0.0f;
-                shell.vrot = 0.35f;
+                shell.vrot = 0.38f;
                 shell.size = isMiniMode ? 3.5f : 5.5f;
                 shell.life = 1.0f;
-                shell.isBrassShell = true;
-                shell.col = juce::Colour::fromRGB (255, 210, 60);
+                shell.kind = 1;
+                shell.col = juce::Colour::fromRGB (240, 225, 165);
                 debris.push_back (shell);
 
-                for (int d = 0; d < 7; ++d)
+                // Осколки кирпича и искры попадания
+                for (int d = 0; d < 9; ++d)
                 {
                     Debris chip;
                     chip.x = hitX;
                     chip.y = hitY;
-                    chip.vx = (rng.nextFloat() - 0.5f) * 6.0f;
-                    chip.vy = -1.5f - rng.nextFloat() * 3.5f;
+                    chip.vx = (rng.nextFloat() - 0.5f) * 6.5f;
+                    chip.vy = -1.6f - rng.nextFloat() * 3.8f;
                     chip.rot = rng.nextFloat() * 3.14f;
-                    chip.vrot = (rng.nextFloat() - 0.5f) * 0.3f;
-                    chip.size = (3.5f + rng.nextFloat() * 4.5f) * (isMiniMode ? 0.6f : 1.0f);
+                    chip.vrot = (rng.nextFloat() - 0.5f) * 0.32f;
+                    chip.size = (3.0f + rng.nextFloat() * 4.5f) * (isMiniMode ? 0.6f : 1.0f);
                     chip.life = 1.0f;
-                    chip.isBrassShell = false;
-                    chip.col = d % 2 == 0 ? juce::Colour::fromRGB (190, 75, 55) : juce::Colour::fromRGB (145, 55, 42);
+                    chip.kind = (d < 3) ? 2 : 0;
+                    chip.col = (d < 3) ? juce::Colours::white
+                                       : (d % 2 == 0 ? juce::Colour::fromRGB (110, 110, 118)
+                                                     : juce::Colour::fromRGB (65, 65, 72));
                     debris.push_back (chip);
                 }
             }
@@ -573,7 +681,7 @@ void BlessMiniAudioProcessorEditor::timerCallback()
 
         for (auto it = tracers.begin(); it != tracers.end();)
         {
-            it->life -= 0.25f;
+            it->life -= 0.24f;
             if (it->life <= 0.0f) it = tracers.erase (it);
             else ++it;
         }
@@ -582,9 +690,9 @@ void BlessMiniAudioProcessorEditor::timerCallback()
         {
             it->x += it->vx;
             it->y += it->vy;
-            it->vy += 0.25f;
+            it->vy += (it->kind == 2) ? 0.08f : 0.26f;
             it->rot += it->vrot;
-            it->life -= 0.028f;
+            it->life -= (it->kind == 2) ? 0.06f : 0.026f;
             if (it->life <= 0.0f) it = debris.erase (it);
             else ++it;
         }
@@ -595,49 +703,51 @@ void BlessMiniAudioProcessorEditor::timerCallback()
     repaint();
 }
 
-void BlessMiniAudioProcessorEditor::drawLiquidChromeFrame (juce::Graphics& g, juce::Rectangle<float> bounds, float low, float high)
+void BlessMiniAudioProcessorEditor::drawMonochromeLiquidFrame (juce::Graphics& g, juce::Rectangle<float> bounds, float low, float high)
 {
     float w = bounds.getWidth();
     float h = bounds.getHeight();
 
-    juce::ColourGradient baseChrome (juce::Colour::fromRGB (24, 30, 44), 0.0f, 0.0f,
-                                     juce::Colour::fromRGB (10, 13, 20), w, h, false);
-    baseChrome.addColour (0.45, juce::Colour::fromRGB (34, 42, 60));
-    baseChrome.addColour (0.55, juce::Colour::fromRGB (15, 19, 29));
-    g.setGradientFill (baseChrome);
+    // 1. Обсидианово-серебряный градиент корпуса
+    juce::ColourGradient baseNoir (juce::Colour::fromRGB (28, 28, 32), 0.0f, 0.0f,
+                                   juce::Colour::fromRGB (8, 8, 10), w, h, false);
+    baseNoir.addColour (0.45, juce::Colour::fromRGB (40, 40, 46));
+    baseNoir.addColour (0.55, juce::Colour::fromRGB (14, 14, 17));
+    g.setGradientFill (baseNoir);
     g.fillAll();
 
-    juce::Path liquidWave;
-    liquidWave.startNewSubPath (0.0f, h * 0.35f);
-    liquidWave.cubicTo (w * 0.33f, h * (0.20f + low * 0.12f),
-                        w * 0.66f, h * (0.55f - high * 0.12f),
+    // 2. Плавные шелковые переливы жидкого серебра на заднем плане
+    juce::Path liquidSilk;
+    liquidSilk.startNewSubPath (0.0f, h * 0.36f);
+    liquidSilk.cubicTo (w * 0.33f, h * (0.22f + low * 0.11f),
+                        w * 0.66f, h * (0.54f - high * 0.11f),
                         w, h * 0.40f);
-    liquidWave.lineTo (w, h);
-    liquidWave.lineTo (0.0f, h);
-    liquidWave.closeSubPath();
+    liquidSilk.lineTo (w, h);
+    liquidSilk.lineTo (0.0f, h);
+    liquidSilk.closeSubPath();
 
-    juce::ColourGradient liquidSheen (juce::Colour::fromRGB (190, 220, 255).withAlpha (0.07f), 0.0f, h * 0.25f,
-                                      juce::Colour::fromRGB (0, 245, 255).withAlpha (0.02f), w, h, false);
-    g.setGradientFill (liquidSheen);
-    g.fillPath (liquidWave);
+    juce::ColourGradient silkSheen (juce::Colours::white.withAlpha (0.06f), 0.0f, h * 0.25f,
+                                    juce::Colours::white.withAlpha (0.01f), w, h, false);
+    g.setGradientFill (silkSheen);
+    g.fillPath (liquidSilk);
 
-    float topH = isMiniMode ? 0.0f : 48.0f;
-    float botH = isMiniMode ? 0.0f : 108.0f;
+    // 3. Деликатные монохромные орбиты и виньетка фокуса
+    float topH = isMiniMode ? 0.0f : 52.0f;
+    float botH = isMiniMode ? 0.0f : 114.0f;
     float visH = h - topH - botH;
     float cx = w * 0.5f;
     float cy = topH + visH * 0.5f;
 
-    g.setColour (juce::Colour::fromRGB (185, 215, 250).withAlpha (0.06f));
-    for (float gx = 24.0f; gx < w; gx += 32.0f)
-        g.drawVerticalLine (static_cast<int> (gx), topH, topH + visH);
-    for (float gy = topH + 16.0f; gy < topH + visH; gy += 32.0f)
-        g.drawHorizontalLine (static_cast<int> (gy), 0.0f, w);
+    juce::ColourGradient vignette (juce::Colours::transparentBlack, cx, cy,
+                                   juce::Colours::black.withAlpha (0.55f), 0.0f, topH, true);
+    g.setGradientFill (vignette);
+    g.fillRect (0.0f, topH, w, visH);
 
-    g.setColour (juce::Colour::fromRGB (0, 245, 255).withAlpha (0.11f));
-    float r1 = juce::jmin (w, visH) * 0.40f + low * 10.0f;
-    float r2 = r1 * 0.68f;
+    g.setColour (juce::Colours::white.withAlpha (0.07f));
+    float r1 = juce::jmin (w, visH) * 0.41f + low * 8.0f;
+    float r2 = r1 * 0.66f;
     g.drawEllipse (cx - r1, cy - r1, r1 * 2.0f, r1 * 2.0f, 1.0f);
-    g.drawEllipse (cx - r2, cy - r2, r2 * 2.0f, r2 * 2.0f, 0.8f);
+    g.drawEllipse (cx - r2, cy - r2, r2 * 2.0f, r2 * 2.0f, 0.7f);
 }
 
 void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
@@ -651,142 +761,251 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
     float low   = juce::jlimit (0.0f, 1.5f, audioProcessor.lowEnergy.load() * 3.8f * (0.85f + vol * 0.55f));
     float high  = juce::jlimit (0.0f, 1.5f, audioProcessor.highEnergy.load() * 5.4f * (0.85f + vol * 0.55f));
 
-    drawLiquidChromeFrame (g, bounds, low, high);
+    drawMonochromeLiquidFrame (g, bounds, low, high);
 
-    float topH = isMiniMode ? 0.0f : 48.0f;
-    float botH = isMiniMode ? 0.0f : 108.0f;
+    float topH = isMiniMode ? 0.0f : 52.0f;
+    float botH = isMiniMode ? 0.0f : 114.0f;
     float visH = h - topH - botH;
     float cx = w * 0.5f;
     float cy = topH + visH * 0.5f;
-    float scale = isMiniMode ? 0.52f : 1.0f;
 
+    // Плавный коэффициент масштаба и прозрачности при смене режимов
+    float ease = 1.0f - std::pow (1.0f - modeTransitionAnim, 3.0f);
+    float scale = (isMiniMode ? 0.52f : 1.0f) * (0.82f + 0.18f * ease);
+
+    // =========================================================================
+    // ОТРИСОВКА РЕЖИМА 1: СТЕКЛЯННАЯ 3D-ПРИЗМА (РАЗБИВАЕТСЯ ПО ОСКОЛКАМ)
+    // =========================================================================
     if (currentMode == 0)
     {
-        float coreR = (26.0f + low * 34.0f) * scale;
-        juce::ColourGradient coreGrad (juce::Colour::fromRGB (0, 245, 255).withAlpha (0.75f), cx, cy,
-                                       juce::Colours::transparentBlack, cx + coreR * 1.5f, cy + coreR * 1.5f, true);
-        g.setGradientFill (coreGrad);
-        g.fillEllipse (cx - coreR * 1.5f, cy - coreR * 1.5f, coreR * 3.0f, coreR * 3.0f);
+        // Внутренний хрустальный блик-ядро
+        float glowR = (38.0f + low * 42.0f) * scale;
+        juce::ColourGradient crystalCore (juce::Colours::white.withAlpha (0.45f * ease), cx, cy,
+                                          juce::Colours::transparentBlack, cx + glowR * 1.4f, cy + glowR * 1.4f, true);
+        g.setGradientFill (crystalCore);
+        g.fillEllipse (cx - glowR * 1.4f, cy - glowR * 1.4f, glowR * 2.8f, glowR * 2.8f);
 
-        struct ProjVoxel { float sx, sy, depth, size; int shade; };
-        std::vector<ProjVoxel> proj;
-        proj.reserve (voxels.size());
-
-        float cosY = std::cos (rotY), sinY = std::sin (rotY);
-        float cosX = std::cos (rotX), sinX = std::sin (rotX);
-        float fov = 270.0f;
-
-        for (const auto& v : voxels)
+        struct ProjShard
         {
-            float x1 = v.x * cosY - v.z * sinY;
-            float z1 = v.x * sinY + v.z * cosY;
-            float y2 = v.y * cosX - z1 * sinX;
-            float z2 = v.y * sinX + z1 * cosX;
+            juce::Point<float> p[3];
+            float depth;
+            float brightness;
+            float alpha;
+        };
+        std::vector<ProjShard> projList;
+        projList.reserve (shards.size());
 
-            float persp = fov / (fov + z2 + 135.0f);
-            proj.push_back ({ cx + x1 * persp * scale * 1.48f,
-                              cy + y2 * persp * scale * 1.48f,
-                              z2,
-                              v.size * persp * scale * 1.38f,
-                              v.shade });
+        float cosY = std::cos (prismRotY), sinY = std::sin (prismRotY);
+        float cosX = std::cos (prismRotX), sinX = std::sin (prismRotX);
+        float fov = 310.0f;
+
+        for (const auto& sh : shards)
+        {
+            ProjShard ps;
+            float avgZ = 0.0f;
+
+            float crx = std::cos (sh.rot.x), srx = std::sin (sh.rot.x);
+            float cry = std::cos (sh.rot.y), sry = std::sin (sh.rot.y);
+
+            for (int i = 0; i < 3; ++i)
+            {
+                // Локальное вращение осколка вокруг своего центра
+                auto local = sh.homeVerts[i] - sh.centerHome;
+                float ly1 = local.y * crx - local.z * srx;
+                float lz1 = local.y * srx + local.z * crx;
+                float lx2 = local.x * cry - lz1 * sry;
+                float lz2 = local.x * sry + lz1 * cry;
+
+                auto world = sh.centerHome + sh.offset + juce::Vector3D<float> (lx2, ly1, lz2);
+
+                // Глобальное вращение призмы
+                float wx1 = world.x * cosY - world.z * sinY;
+                float wz1 = world.x * sinY + world.z * cosY;
+                float wy2 = world.y * cosX - wz1 * sinX;
+                float wz2 = world.y * sinX + wz1 * cosX;
+
+                float persp = fov / (fov + wz2 + 165.0f);
+                ps.p[i] = { cx + wx1 * persp * scale * 1.55f,
+                            cy + wy2 * persp * scale * 1.55f };
+                avgZ += wz2;
+            }
+
+            ps.depth = avgZ / 3.0f;
+            float light = juce::jlimit (0.25f, 1.0f, 0.72f - ps.depth / 150.0f);
+            ps.brightness = light * sh.reflectivity;
+            ps.alpha = (0.32f + 0.42f * light) * ease;
+            projList.push_back (ps);
         }
 
-        std::sort (proj.begin(), proj.end(), [] (const ProjVoxel& a, const ProjVoxel& b) { return a.depth > b.depth; });
+        std::sort (projList.begin(), projList.end(), [] (const ProjShard& a, const ProjShard& b) { return a.depth > b.depth; });
 
-        for (const auto& pv : proj)
+        for (const auto& ps : projList)
         {
-            float light = juce::jlimit (0.35f, 1.0f, 0.78f - pv.depth / 145.0f);
-            juce::Colour col = pv.shade == 0 ? juce::Colour::fromRGB (215, 235, 255)
-                             : pv.shade == 1 ? juce::Colour::fromRGB (0, 245, 255)
-                                             : juce::Colour::fromRGB (185, 255, 40);
+            juce::Path tri;
+            tri.startNewSubPath (ps.p[0]);
+            tri.lineTo (ps.p[1]);
+            tri.lineTo (ps.p[2]);
+            tri.closeSubPath();
 
-            float s = pv.size;
-            float x = pv.sx - s * 0.5f;
-            float y = pv.sy - s * 0.5f;
+            // Полупрозрачная грань граненого стекла
+            juce::ColourGradient glassFace (juce::Colours::white.withAlpha (ps.alpha), ps.p[0].x, ps.p[0].y,
+                                            juce::Colour::fromRGB (110, 115, 125).withAlpha (ps.alpha * 0.45f), ps.p[2].x, ps.p[2].y, false);
+            g.setGradientFill (glassFace);
+            g.fillPath (tri);
 
-            g.setColour (col.withMultipliedBrightness (light));
-            g.fillRect (x, y, s, s);
-
-            g.setColour (juce::Colours::white.withAlpha (0.50f * light));
-            g.fillRect (x, y, s, s * 0.25f);
-
-            g.setColour (juce::Colours::black.withAlpha (0.45f));
-            g.fillRect (x + s * 0.78f, y, s * 0.22f, s);
-            g.fillRect (x, y + s * 0.78f, s, s * 0.22f);
+            // Острая хрустальная кромка осколка
+            g.setColour (juce::Colours::white.withAlpha (juce::jlimit (0.15f, 0.92f, ps.brightness * 1.1f * ease)));
+            g.strokePath (tri, juce::PathStrokeType (1.1f));
         }
     }
+    // =========================================================================
+    // ОТРИСОВКА РЕЖИМА 2: СПИРАЛИ, КРИВЫЕ, ЗВЕЗДЫ, СЕРДЕЧКИ, КОТИКИ И КРЕСТЫ
+    // =========================================================================
     else if (currentMode == 1)
     {
-        for (const auto& kp : patterns)
+        for (const auto& sg : sigils)
         {
-            float alpha = std::sin (kp.life * juce::MathConstants<float>::pi);
-            float curR = kp.radius * (0.35f + kp.life * 0.75f);
-            juce::Colour col1 = juce::Colour::fromHSV (kp.hue, 0.80f, 1.0f, alpha * 0.85f);
-            juce::Colour col2 = juce::Colour::fromRGB (220, 240, 255).withAlpha (alpha * 0.65f);
+            float alpha = std::sin (sg.life * juce::MathConstants<float>::pi) * ease;
+            juce::Colour mainCol = sg.colour.withAlpha (alpha);
+            juce::Colour glowCol = sg.colour.withAlpha (alpha * 0.25f);
 
-            if (kp.styleType == 0)
+            juce::Graphics::ScopedSaveState state (g);
+            g.addTransform (juce::AffineTransform::rotation (sg.rotation, sg.x, sg.y));
+
+            float r = sg.size * 0.5f;
+
+            if (sg.shapeType == 0)
             {
-                juce::Path web;
-                const int steps = 120;
-                for (int i = 0; i <= steps; ++i)
+                // 0. Резкая угловатая спираль (полигональная)
+                juce::Path spiral;
+                const int segs = 18;
+                for (int i = 0; i <= segs; ++i)
                 {
-                    float k = static_cast<float> (i * kp.maurerStep) * juce::MathConstants<float>::pi / 180.0f;
-                    float r = curR * std::sin (kp.petals * k);
-                    float px = cx + std::cos (k + kp.rotation) * r;
-                    float py = cy + std::sin (k + kp.rotation) * r;
-
-                    if (i == 0) web.startNewSubPath (px, py);
-                    else        web.lineTo (px, py);
+                    float frac = static_cast<float> (i) / segs;
+                    float a = frac * juce::MathConstants<float>::twoPi * 2.5f;
+                    float sr = r * frac;
+                    float px = sg.x + std::cos (a) * sr;
+                    float py = sg.y + std::sin (a) * sr;
+                    if (i == 0) spiral.startNewSubPath (px, py);
+                    else        spiral.lineTo (px, py);
                 }
-                g.setColour (col1);
-                g.strokePath (web, juce::PathStrokeType (1.2f + rev * 1.2f));
+                g.setColour (glowCol);
+                g.strokePath (spiral, juce::PathStrokeType (4.0f));
+                g.setColour (mainCol);
+                g.strokePath (spiral, juce::PathStrokeType (1.8f));
             }
-            else if (kp.styleType == 1)
+            else if (sg.shapeType == 1)
             {
-                juce::Path crown;
-                const int pts = kp.petals * 12;
-                for (int i = 0; i <= pts; ++i)
+                // 1. Кривая экспрессивная линия (зигзаг-волна)
+                juce::Path squiggle;
+                for (int i = -4; i <= 4; ++i)
                 {
-                    float t = static_cast<float> (i) / pts * juce::MathConstants<float>::twoPi;
-                    float mod = std::cos (kp.petals * t) * 0.55f + std::sin (kp.petals * 2.0f * t) * 0.45f;
-                    float r = curR * (0.55f + 0.45f * mod);
-                    float px = cx + std::cos (t + kp.rotation) * r;
-                    float py = cy + std::sin (t + kp.rotation) * r;
-
-                    if (i == 0) crown.startNewSubPath (px, py);
-                    else        crown.lineTo (px, py);
-
-                    if (i % 6 == 0)
-                    {
-                        g.setColour (col2);
-                        g.fillEllipse (px - 2.2f, py - 2.2f, 4.4f, 4.4f);
-                    }
+                    float frac = static_cast<float> (i) / 4.0f;
+                    float px = sg.x + frac * r * 1.3f;
+                    float py = sg.y + std::sin (frac * 5.0f + sg.seed) * (r * 0.45f)
+                                    + ((i % 2 == 0) ? -r * 0.18f : r * 0.18f);
+                    if (i == -4) squiggle.startNewSubPath (px, py);
+                    else         squiggle.lineTo (px, py);
                 }
-                crown.closeSubPath();
-                g.setColour (col1);
-                g.strokePath (crown, juce::PathStrokeType (1.8f));
+                g.setColour (mainCol);
+                g.strokePath (squiggle, juce::PathStrokeType (2.2f, juce::PathStrokeType::mitered, juce::PathStrokeType::rounded));
+            }
+            else if (sg.shapeType == 2)
+            {
+                // 2. Острая 5-конечная звезда
+                juce::Path star;
+                star.addStar ({ sg.x, sg.y }, 5, r * 0.38f, r, 0.0f);
+                g.setColour (glowCol);
+                g.fillPath (star);
+                g.setColour (mainCol);
+                g.strokePath (star, juce::PathStrokeType (1.8f));
+            }
+            else if (sg.shapeType == 3)
+            {
+                // 3. Сердечко
+                juce::Path heart;
+                for (int i = 0; i <= 32; ++i)
+                {
+                    float t = (static_cast<float> (i) / 32.0f) * juce::MathConstants<float>::twoPi;
+                    float hx = 16.0f * std::pow (std::sin (t), 3.0f);
+                    float hy = -(13.0f * std::cos (t) - 5.0f * std::cos (2.0f * t)
+                                 - 2.0f * std::cos (3.0f * t) - std::cos (4.0f * t));
+                    float px = sg.x + (hx / 17.0f) * r;
+                    float py = sg.y + (hy / 17.0f) * r;
+                    if (i == 0) heart.startNewSubPath (px, py);
+                    else        heart.lineTo (px, py);
+                }
+                heart.closeSubPath();
+                g.setColour (glowCol);
+                g.fillPath (heart);
+                g.setColour (mainCol);
+                g.strokePath (heart, juce::PathStrokeType (1.9f));
+            }
+            else if (sg.shapeType == 4)
+            {
+                // 4. Морда котика (контур головы с острыми ушками, глазами и усами)
+                juce::Path cat;
+                cat.startNewSubPath (sg.x - r * 0.72f, sg.y - r * 0.25f);
+                cat.lineTo          (sg.x - r * 0.78f, sg.y - r * 0.92f); // Левое ухо
+                cat.lineTo          (sg.x - r * 0.26f, sg.y - r * 0.55f);
+                cat.lineTo          (sg.x + r * 0.26f, sg.y - r * 0.55f);
+                cat.lineTo          (sg.x + r * 0.78f, sg.y - r * 0.92f); // Правое ухо
+                cat.lineTo          (sg.x + r * 0.72f, sg.y - r * 0.25f);
+                cat.quadraticTo     (sg.x + r * 0.85f, sg.y + r * 0.55f, sg.x, sg.y + r * 0.65f);
+                cat.quadraticTo     (sg.x - r * 0.85f, sg.y + r * 0.55f, sg.x - r * 0.72f, sg.y - r * 0.25f);
+                cat.closeSubPath();
+
+                g.setColour (glowCol);
+                g.fillPath (cat);
+                g.setColour (mainCol);
+                g.strokePath (cat, juce::PathStrokeType (1.8f));
+
+                // Глаза котика
+                g.fillEllipse (sg.x - r * 0.34f, sg.y - r * 0.14f, r * 0.16f, r * 0.22f);
+                g.fillEllipse (sg.x + r * 0.18f, sg.y - r * 0.14f, r * 0.16f, r * 0.22f);
+
+                // Носик и усы
+                g.fillEllipse (sg.x - r * 0.07f, sg.y + r * 0.12f, r * 0.14f, r * 0.10f);
+                g.drawLine (sg.x - r * 0.55f, sg.y + r * 0.14f, sg.x - r * 0.98f, sg.y + r * 0.08f, 1.2f);
+                g.drawLine (sg.x - r * 0.55f, sg.y + r * 0.26f, sg.x - r * 0.95f, sg.y + r * 0.32f, 1.2f);
+                g.drawLine (sg.x + r * 0.55f, sg.y + r * 0.14f, sg.x + r * 0.98f, sg.y + r * 0.08f, 1.2f);
+                g.drawLine (sg.x + r * 0.55f, sg.y + r * 0.26f, sg.x + r * 0.95f, sg.y + r * 0.32f, 1.2f);
             }
             else
             {
-                for (int p = 0; p < kp.petals; ++p)
-                {
-                    float a = kp.rotation + (juce::MathConstants<float>::twoPi * p / kp.petals);
-                    float ox = cx + std::cos (a) * (curR * 0.45f);
-                    float oy = cy + std::sin (a) * (curR * 0.45f);
-                    float subR = curR * 0.48f;
+                // 5. Готический крест
+                float armW = r * 0.26f;
+                juce::Path cross;
+                cross.startNewSubPath (sg.x - armW * 0.5f, sg.y - r);
+                cross.lineTo          (sg.x + armW * 0.5f, sg.y - r);
+                cross.lineTo          (sg.x + armW * 0.5f, sg.y - r * 0.32f);
+                cross.lineTo          (sg.x + r * 0.72f, sg.y - r * 0.32f);
+                cross.lineTo          (sg.x + r * 0.72f, sg.y - r * 0.32f + armW);
+                cross.lineTo          (sg.x + armW * 0.5f, sg.y - r * 0.32f + armW);
+                cross.lineTo          (sg.x + armW * 0.5f, sg.y + r);
+                cross.lineTo          (sg.x - armW * 0.5f, sg.y + r);
+                cross.lineTo          (sg.x - armW * 0.5f, sg.y - r * 0.32f + armW);
+                cross.lineTo          (sg.x - r * 0.72f, sg.y - r * 0.32f + armW);
+                cross.lineTo          (sg.x - r * 0.72f, sg.y - r * 0.32f);
+                cross.lineTo          (sg.x - armW * 0.5f, sg.y - r * 0.32f);
+                cross.closeSubPath();
 
-                    g.setColour (p % 2 == 0 ? col1 : col2);
-                    g.drawEllipse (ox - subR, oy - subR, subR * 2.0f, subR * 2.0f, 1.1f);
-                }
+                g.setColour (glowCol);
+                g.fillPath (cross);
+                g.setColour (mainCol);
+                g.strokePath (cross, juce::PathStrokeType (1.7f));
             }
         }
     }
+    // =========================================================================
+    // ОТРИСОВКА РЕЖИМА 3: 4 УГЛОВЫЕ БАТАРЕИ ФЕЙЕРВЕРКОВ
+    // =========================================================================
     else if (currentMode == 2)
     {
         for (const auto& sp : sparks)
         {
-            float a = juce::jlimit (0.0f, 1.0f, sp.life);
-            g.setColour (sp.colour.withAlpha (a * 0.28f));
+            float a = juce::jlimit (0.0f, 1.0f, sp.life) * ease;
+            g.setColour (sp.colour.withAlpha (a * 0.25f));
             g.fillEllipse (sp.x - sp.size * 2.2f, sp.y - sp.size * 2.2f, sp.size * 4.4f, sp.size * 4.4f);
 
             g.setColour (sp.colour.withAlpha (a));
@@ -798,10 +1017,10 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
             for (size_t t = 1; t < r.trail.size(); ++t)
             {
                 float frac = static_cast<float> (t) / r.trail.size();
-                g.setColour (juce::Colour::fromHSV (r.hue, 0.7f, 1.0f, frac * 0.8f));
+                g.setColour (juce::Colour::fromHSV (r.hue, 0.7f, 1.0f, frac * 0.8f * ease));
                 g.drawLine (r.trail[t - 1].x, r.trail[t - 1].y, r.trail[t].x, r.trail[t].y, 2.5f * frac);
             }
-            g.setColour (juce::Colours::white);
+            g.setColour (juce::Colours::white.withAlpha (ease));
             g.fillEllipse (r.x - 3.0f, r.y - 3.0f, 6.0f, 6.0f);
         }
 
@@ -829,36 +1048,43 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
                 float bLen = (28.0f - std::abs (b) * 3.0f) * scale;
                 float bThick = 5.2f * scale;
 
-                juce::ColourGradient barrelGrad (juce::Colour::fromRGB (245, 250, 255), gx, gy + bOffset - bThick * 0.5f,
-                                                 juce::Colour::fromRGB (85, 100, 125), gx, gy + bOffset + bThick * 0.5f, false);
+                juce::ColourGradient barrelGrad (juce::Colour::fromRGB (240, 240, 245), gx, gy + bOffset - bThick * 0.5f,
+                                                 juce::Colour::fromRGB (55, 55, 62), gx, gy + bOffset + bThick * 0.5f, false);
                 g.setGradientFill (barrelGrad);
                 g.fillRoundedRectangle (gx - rec, gy + bOffset - bThick * 0.5f, bLen, bThick, 1.5f);
 
-                g.setColour (juce::Colour::fromRGB (0, 245, 255));
+                g.setColour (juce::Colours::white);
                 g.fillRect (gx + bLen - 3.0f * scale - rec, gy + bOffset - bThick * 0.6f, 3.0f * scale, bThick * 1.2f);
             }
 
             float armorW = 22.0f * scale;
             float armorH = 26.0f * scale;
-            g.setColour (juce::Colour::fromRGB (35, 44, 62));
+            g.setColour (juce::Colour::fromRGB (24, 24, 28));
             g.fillRoundedRectangle (gx - armorW * 0.5f, gy - armorH * 0.5f, armorW, armorH, 5.0f);
-            g.setColour (juce::Colour::fromRGB (210, 230, 255));
-            g.drawRoundedRectangle (gx - armorW * 0.5f, gy - armorH * 0.5f, armorW, armorH, 5.0f, 1.5f);
+            g.setColour (juce::Colour::fromRGB (220, 220, 228));
+            g.drawRoundedRectangle (gx - armorW * 0.5f, gy - armorH * 0.5f, armorW, armorH, 5.0f, 1.4f);
 
-            g.setColour (juce::Colour::fromRGB (204, 255, 0));
-            g.fillEllipse (gx - 3.5f * scale, gy - 3.5f * scale, 7.0f * scale, 7.0f * scale);
+            g.setColour (juce::Colours::white);
+            g.fillEllipse (gx - 3.0f * scale, gy - 3.0f * scale, 6.0f * scale, 6.0f * scale);
         }
     }
+    // =========================================================================
+    // ОТРИСОВКА РЕЖИМА 4: РЕАЛИСТИЧНАЯ СТЕНА, НАДПИСЬ "BLESS" И ДЕТАЛИЗИРОВАННЫЙ UZI
+    // =========================================================================
     else
     {
-        float wallX = w * 0.08f;
-        float wallY = topH + visH * 0.08f;
-        float wallW = w * 0.84f;
+        float wallX = w * 0.07f;
+        float wallY = topH + visH * 0.07f;
+        float wallW = w * 0.86f;
         float wallH = visH * 0.54f;
 
-        g.setColour (juce::Colour::fromRGB (8, 12, 20));
-        g.fillRoundedRectangle (wallX - 3.0f, wallY - 3.0f, wallW + 6.0f, wallH + 6.0f, 4.0f);
+        // 1. Внутренняя ниша стены с глубокой тенью и световым ореолом за надписью BLESS
+        g.setColour (juce::Colour::fromRGB (6, 6, 8));
+        g.fillRoundedRectangle (wallX - 4.0f, wallY - 4.0f, wallW + 8.0f, wallH + 8.0f, 5.0f);
+        g.setColour (juce::Colour::fromRGB (160, 160, 170).withAlpha (0.45f));
+        g.drawRoundedRectangle (wallX - 4.0f, wallY - 4.0f, wallW + 8.0f, wallH + 8.0f, 5.0f, 1.2f);
 
+        // 2. Реалистичная монохромная кирпичная кладка с фактурой и швами раствора
         for (const auto& b : bricks)
         {
             float bx = wallX + b.normX * wallW;
@@ -868,101 +1094,157 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
 
             if (b.damage >= 1.0f && b.isLetterBless)
             {
-                g.setColour (juce::Colour::fromRGB (0, 245, 255).withAlpha (0.35f + high * 0.4f));
-                g.fillRect (bx - 1.5f, by - 1.5f, bw + 3.0f, bh + 3.0f);
+                // Выбитый кирпич открывает объемную светящуюся букву "BLESS"
+                g.setColour (juce::Colours::white.withAlpha ((0.22f + high * 0.35f) * ease));
+                g.fillRect (bx - 2.0f, by - 2.0f, bw + 4.0f, bh + 4.0f);
 
-                g.setColour (juce::Colour::fromRGB (220, 255, 255));
-                g.fillRect (bx + 1.0f, by + 1.0f, bw - 2.0f, bh - 2.0f);
+                juce::ColourGradient blessGlow (juce::Colours::white.withAlpha (ease), bx, by,
+                                                juce::Colour::fromRGB (195, 195, 205).withAlpha (ease), bx, by + bh, false);
+                g.setGradientFill (blessGlow);
+                g.fillRoundedRectangle (bx + 0.8f, by + 0.8f, bw - 1.6f, bh - 1.6f, 1.5f);
             }
             else
             {
-                juce::Colour brickBase = b.isLetterBless
-                    ? juce::Colour::fromRGB (165, 62, 48)
-                    : juce::Colour::fromRGB (130, 48, 38);
-
+                int baseTone = static_cast<int> (52 + b.shadeVar * 28);
+                juce::Colour brickCol = juce::Colour::fromRGB (baseTone, baseTone, baseTone + 3);
                 if (b.hitFlash > 0.05f)
-                    brickBase = brickBase.interpolatedWith (juce::Colours::white, b.hitFlash);
+                    brickCol = brickCol.interpolatedWith (juce::Colours::white, b.hitFlash);
 
-                g.setColour (brickBase);
+                g.setColour (brickCol.withAlpha (ease));
                 g.fillRect (bx, by, bw, bh);
 
-                g.setColour (juce::Colours::white.withAlpha (0.16f));
-                g.fillRect (bx, by, bw, bh * 0.22f);
-                g.setColour (juce::Colours::black.withAlpha (0.35f));
+                // Реалистичная фаска кирпича: верхний свет, нижняя тень и зерно
+                g.setColour (juce::Colours::white.withAlpha (0.18f * ease));
+                g.fillRect (bx, by, bw, bh * 0.20f);
+                g.setColour (juce::Colours::black.withAlpha (0.48f * ease));
                 g.fillRect (bx, by + bh * 0.78f, bw, bh * 0.22f);
+                g.fillRect (bx + bw * 0.88f, by, bw * 0.12f, bh);
             }
         }
 
+        // 3. Трассеры пуль
         for (const auto& tr : tracers)
         {
-            g.setColour (juce::Colour::fromRGB (255, 235, 110).withAlpha (tr.life));
-            g.drawLine (tr.x1, tr.y1, tr.x2, tr.y2, 2.2f);
+            g.setColour (juce::Colours::white.withAlpha (tr.life * ease));
+            g.drawLine (tr.x1, tr.y1, tr.x2, tr.y2, 2.0f);
         }
 
+        // 4. Осколки кирпича, искры и гильзы
         for (const auto& d : debris)
         {
             juce::Graphics::ScopedSaveState state (g);
             g.addTransform (juce::AffineTransform::rotation (d.rot, d.x, d.y));
-            g.setColour (d.col.withAlpha (juce::jlimit (0.0f, 1.0f, d.life)));
+            g.setColour (d.col.withAlpha (juce::jlimit (0.0f, 1.0f, d.life) * ease));
 
-            if (d.isBrassShell)
-                g.fillRect (d.x - d.size * 0.6f, d.y - d.size * 0.25f, d.size * 1.2f, d.size * 0.5f);
+            if (d.kind == 1)
+                g.fillRoundedRectangle (d.x - d.size * 0.65f, d.y - d.size * 0.25f, d.size * 1.3f, d.size * 0.5f, 1.0f);
+            else if (d.kind == 2)
+                g.fillEllipse (d.x - d.size * 0.3f, d.y - d.size * 0.3f, d.size * 0.6f, d.size * 0.6f);
             else
                 g.fillRect (d.x - d.size * 0.5f, d.y - d.size * 0.5f, d.size, d.size);
         }
 
-        float gunX = cx + (uziAimX - 0.5f) * (w * 0.35f);
-        float gunY = topH + visH * 0.84f + uziRecoil * 7.0f * scale;
-        float aimAngle = (uziAimX - 0.5f) * 0.45f;
+        // 5. Высокодетализированный UZI в ракурсе от первого лица
+        float gunX = cx + (uziAimX - 0.5f) * (w * 0.34f);
+        float gunY = topH + visH * 0.83f + uziRecoil * 8.0f * scale;
+        float aimAngle = (uziAimX - 0.5f) * 0.42f;
 
         juce::Graphics::ScopedSaveState gunState (g);
         g.addTransform (juce::AffineTransform::rotation (aimAngle, gunX, gunY));
 
-        if (muzzleFlash > 0.1f)
+        // Многолучевая дульная вспышка при выстреле
+        if (muzzleFlash > 0.08f)
         {
-            float mfR = (16.0f + muzzleFlash * 18.0f) * scale;
-            g.setColour (juce::Colour::fromRGB (255, 220, 80).withAlpha (muzzleFlash * 0.85f));
-            g.fillEllipse (gunX - mfR, gunY - 34.0f * scale - mfR * 0.5f, mfR * 2.0f, mfR);
+            float mfR = (18.0f + muzzleFlash * 22.0f) * scale;
+            juce::Path flashStar;
+            flashStar.addStar ({ gunX, gunY - 42.0f * scale }, 6, mfR * 0.3f, mfR, muzzleFlash * 0.5f);
+            g.setColour (juce::Colours::white.withAlpha (muzzleFlash * 0.85f));
+            g.fillPath (flashStar);
         }
 
-        g.setColour (juce::Colour::fromRGB (95, 108, 128));
-        g.fillRect (gunX - 4.0f * scale, gunY - 32.0f * scale, 8.0f * scale, 14.0f * scale);
+        // Перфорированный кожух ствола и гайка дульного среза
+        g.setColour (juce::Colour::fromRGB (75, 75, 82));
+        g.fillRect (gunX - 4.5f * scale, gunY - 40.0f * scale, 9.0f * scale, 18.0f * scale);
+        g.setColour (juce::Colour::fromRGB (180, 180, 190));
+        g.fillRect (gunX - 5.5f * scale, gunY - 26.0f * scale, 11.0f * scale, 4.0f * scale); // Накидная гайка ствола
 
-        juce::ColourGradient uziMetal (juce::Colour::fromRGB (210, 225, 245), gunX - 14.0f * scale, gunY,
-                                       juce::Colour::fromRGB (55, 65, 82), gunX + 14.0f * scale, gunY, false);
-        g.setGradientFill (uziMetal);
-        g.fillRoundedRectangle (gunX - 13.0f * scale, gunY - 18.0f * scale, 26.0f * scale, 36.0f * scale, 3.0f);
+        // Ствольная коробка UZI с продольными штампованными ребрами жесткости
+        juce::ColourGradient uziBody (juce::Colour::fromRGB (195, 195, 205), gunX - 15.0f * scale, gunY,
+                                      juce::Colour::fromRGB (36, 36, 42), gunX + 15.0f * scale, gunY, false);
+        uziBody.addColour (0.5, juce::Colour::fromRGB (115, 115, 125));
+        g.setGradientFill (uziBody);
+        g.fillRoundedRectangle (gunX - 15.0f * scale, gunY - 22.0f * scale, 30.0f * scale, 42.0f * scale, 3.5f);
 
-        g.setColour (juce::Colour::fromRGB (30, 36, 48));
-        g.fillRect (gunX - 9.0f * scale, gunY - 12.0f * scale, 18.0f * scale, 4.0f * scale);
-        g.fillRect (gunX - 9.0f * scale, gunY - 4.0f * scale,  18.0f * scale, 4.0f * scale);
+        // Защитные "уши" мушки и целика
+        g.setColour (juce::Colour::fromRGB (210, 210, 220));
+        g.fillRect (gunX - 7.0f * scale, gunY - 21.0f * scale, 2.5f * scale, 5.0f * scale);
+        g.fillRect (gunX + 4.5f * scale, gunY - 21.0f * scale, 2.5f * scale, 5.0f * scale);
+        g.fillRect (gunX - 7.0f * scale, gunY + 12.0f * scale, 2.5f * scale, 5.0f * scale);
+        g.fillRect (gunX + 4.5f * scale, gunY + 12.0f * scale, 2.5f * scale, 5.0f * scale);
 
-        g.setColour (juce::Colour::fromRGB (0, 245, 255));
-        g.fillRoundedRectangle (gunX - 5.0f * scale, gunY + (2.0f + uziRecoil * 8.0f) * scale, 10.0f * scale, 6.0f * scale, 2.0f);
+        // Штампованные ребра жесткости на крышке ствольной коробки
+        g.setColour (juce::Colour::fromRGB (20, 20, 24));
+        g.fillRect (gunX - 11.0f * scale, gunY - 14.0f * scale, 22.0f * scale, 3.0f * scale);
+        g.fillRect (gunX - 11.0f * scale, gunY - 8.0f * scale,  22.0f * scale, 3.0f * scale);
 
-        g.setColour (juce::Colour::fromRGB (40, 46, 58));
-        g.fillRect (gunX - 7.0f * scale, gunY + 18.0f * scale, 14.0f * scale, 22.0f * scale);
+        // Окно выброса гильз справа
+        g.setColour (juce::Colour::fromRGB (12, 12, 14));
+        g.fillRect (gunX + 8.0f * scale, gunY - 4.0f * scale, 6.0f * scale, 11.0f * scale);
+
+        // Подвижная рукоятка взведения затвора сверху (ходит назад при выстреле)
+        float boltY = gunY + (-2.0f + uziRecoil * 10.0f) * scale;
+        g.setColour (juce::Colours::white);
+        g.fillRoundedRectangle (gunX - 5.5f * scale, boltY, 11.0f * scale, 6.5f * scale, 2.0f);
+
+        // Длинный металлический магазин на 32 патрона снизу
+        g.setColour (juce::Colour::fromRGB (28, 28, 32));
+        g.fillRect (gunX - 7.5f * scale, gunY + 20.0f * scale, 15.0f * scale, 26.0f * scale);
+        g.setColour (juce::Colour::fromRGB (130, 130, 140));
+        g.drawRect (gunX - 7.5f * scale, gunY + 20.0f * scale, 15.0f * scale, 26.0f * scale, 1.0f);
     }
 
+    // =========================================================================
+    // МОНОХРОМНЫЙ СЕРЕБРЯНЫЙ КОРПУС Y2K LIQUID GLASS И КАЛЛИГРАФИЯ
+    // =========================================================================
     if (! isMiniMode)
     {
-        juce::ColourGradient topGlass (juce::Colour::fromRGB (225, 238, 255).withAlpha (0.24f), 0.0f, 0.0f,
-                                       juce::Colour::fromRGB (30, 38, 54).withAlpha (0.85f), 0.0f, topH, false);
+        // Верхняя стеклянная панель
+        juce::ColourGradient topGlass (juce::Colours::white.withAlpha (0.16f), 0.0f, 0.0f,
+                                       juce::Colour::fromRGB (16, 16, 20).withAlpha (0.88f), 0.0f, topH, false);
         g.setGradientFill (topGlass);
         g.fillRect (0.0f, 0.0f, w, topH);
 
-        juce::ColourGradient botGlass (juce::Colour::fromRGB (28, 36, 52).withAlpha (0.90f), 0.0f, h - botH,
-                                       juce::Colour::fromRGB (180, 205, 235).withAlpha (0.22f), 0.0f, h, false);
+        // Нижняя дека с микшерами
+        juce::ColourGradient botGlass (juce::Colour::fromRGB (16, 16, 20).withAlpha (0.92f), 0.0f, h - botH,
+                                       juce::Colours::white.withAlpha (0.14f), 0.0f, h, false);
         g.setGradientFill (botGlass);
         g.fillRect (0.0f, h - botH, w, botH);
 
-        g.setColour (juce::Colour::fromRGB (220, 238, 255).withAlpha (0.75f));
+        // Хромированные разделители
+        g.setColour (juce::Colours::white.withAlpha (0.55f));
         g.drawHorizontalLine (static_cast<int> (topH), 0.0f, w);
         g.drawHorizontalLine (static_cast<int> (h - botH), 0.0f, w);
 
+        // Анимированная бегущая световая точка под каждой крутилкой (визуализатор движения микшера)
+        float deckX = 16.0f;
+        float colW = (w - 32.0f) / 4.0f;
+        for (int i = 0; i < 4; ++i)
+        {
+            float barX = deckX + i * colW + 14.0f;
+            float barW = colW - 28.0f;
+            float barY = h - botH + 4.0f;
+            g.setColour (juce::Colours::white.withAlpha (0.15f));
+            g.fillRoundedRectangle (barX, barY, barW, 2.0f, 1.0f);
+
+            float fillW = juce::jlimit (0.0f, 1.0f, smoothKnobPos[i]) * barW;
+            g.setColour (juce::Colours::white.withAlpha (0.85f));
+            g.fillRoundedRectangle (barX, barY, fillW, 2.0f, 1.0f);
+        }
+
+        // Тонкий монохромный мини-осциллограф в верхней шапке
         juce::Path miniScope;
-        float scopeX = 218.0f;
-        float scopeW = 96.0f;
+        float scopeX = 212.0f;
+        float scopeW = 92.0f;
         float scopeY = topH * 0.5f;
         for (int i = 0; i < 32; ++i)
         {
@@ -972,18 +1254,30 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
             if (i == 0) miniScope.startNewSubPath (px, py);
             else        miniScope.lineTo (px, py);
         }
-        g.setColour (juce::Colour::fromRGB (0, 245, 255).withAlpha (0.85f));
-        g.strokePath (miniScope, juce::PathStrokeType (1.4f));
+        g.setColour (juce::Colours::white.withAlpha (0.82f));
+        g.strokePath (miniScope, juce::PathStrokeType (1.3f));
 
-        g.setColour (juce::Colour::fromRGB (240, 248, 255));
-        g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 11.0f, juce::Font::bold)));
-        g.drawText ("BLESSMINI // LIQUID Y2K", 318, 14, 92, 20, juce::Justification::centred);
+        // Каллиграфический логотип "blessmini"
+        g.setFont (makeCalligraphy (19.0f, true));
+        g.setColour (juce::Colours::white.withAlpha (0.25f));
+        g.drawText ("blessmini", 312, 13, 98, 26, juce::Justification::centred);
+        g.setColour (juce::Colours::white);
+        g.drawText ("blessmini", 311, 12, 98, 26, juce::Justification::centred);
     }
 
-    g.setColour (juce::Colour::fromRGB (215, 232, 255).withAlpha (0.85f));
-    g.drawRect (bounds.reduced (0.5f), 2.0f);
+    // Вспышка перехода при переключении режима
+    if (modeTransitionAnim < 1.0f)
+    {
+        float flashAlpha = (1.0f - modeTransitionAnim) * 0.22f;
+        g.setColour (juce::Colours::white.withAlpha (flashAlpha));
+        g.fillRect (0.0f, topH, w, visH);
+    }
 
-    float rivetOffset = 6.0f;
+    // Полированная серебряная рамка и угловые заклепки
+    g.setColour (juce::Colours::white.withAlpha (0.78f));
+    g.drawRect (bounds.reduced (0.5f), 1.8f);
+
+    float rivetOffset = 6.5f;
     float rivets[4][2] = {
         { rivetOffset, rivetOffset },
         { w - rivetOffset, rivetOffset },
@@ -992,7 +1286,7 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
     };
     for (auto& rv : rivets)
     {
-        g.setColour (juce::Colour::fromRGB (235, 245, 255));
+        g.setColour (juce::Colours::white);
         g.fillEllipse (rv[0] - 2.0f, rv[1] - 2.0f, 4.0f, 4.0f);
     }
 }
