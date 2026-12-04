@@ -1,197 +1,245 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include <cmath>
-#include <algorithm>
 
 BlessMiniAudioProcessor::BlessMiniAudioProcessor()
     : AudioProcessor (BusesProperties()
                       .withInput  ("Input",  juce::AudioChannelSet::stereo(), true)
                       .withOutput ("Output", juce::AudioChannelSet::stereo(), true))
 {
-    for (auto& s : waveform)
-        s.store (0.0f);
 }
+
+BlessMiniAudioProcessor::~BlessMiniAudioProcessor() = default;
 
 void BlessMiniAudioProcessor::prepareToPlay (double sampleRate, int)
 {
     currentSampleRate = sampleRate > 0.0 ? sampleRate : 44100.0;
-    lowPassState = 0.0f;
-
-    const int baseDelays[numCombs] = { 1557, 1617, 1491, 1422 };
-    double scale = currentSampleRate / 44100.0;
-
-    for (int c = 0; c < numCombs; ++c)
-    {
-        int lenL = static_cast<int> (baseDelays[c] * scale) + 1;
-        int lenR = static_cast<int> ((baseDelays[c] + 23) * scale) + 1;
-        combBuffersL[c].assign (lenL, 0.0f);
-        combBuffersR[c].assign (lenR, 0.0f);
-        combPosL[c] = combPosR[c] = 0;
-        combFilterStateL[c] = combFilterStateR[c] = 0.0f;
-    }
-
-    int apLen = static_cast<int> (556 * scale) + 1;
-    allpassL.assign (apLen, 0.0f);
-    allpassR.assign (apLen + 17, 0.0f);
-    apPosL = apPosR = 0;
-
-    pitchRingL.fill (0.0f);
-    pitchRingR.fill (0.0f);
+    lpState = 0.0f;
+    envLow = 0.0f;
+    envHigh = 0.0f;
     pitchWritePos = 0;
-    pitchReadPhase = 0.0f;
+    pitchPhase = 0.0f;
+    eqLowStateL = eqLowStateR = 0.0f;
+    crushHoldL = crushHoldR = 0.0f;
+    crushCounter = 0.0f;
+
+    for (auto& c : combL) c.fill (0.0f);
+    for (auto& c : combR) c.fill (0.0f);
+    pitchBufL.fill (0.0f);
+    pitchBufR.fill (0.0f);
 }
+
+void BlessMiniAudioProcessor::releaseResources() {}
 
 void BlessMiniAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
 {
     juce::ScopedNoDenormals noDenormals;
-    auto totalNumInputChannels  = getTotalNumInputChannels();
-    auto totalNumOutputChannels = getTotalNumOutputChannels();
 
-    for (auto i = totalNumInputChannels; i < totalNumOutputChannels; ++i)
-        buffer.clear (i, 0, buffer.getNumSamples());
-
-    const int numSamples = buffer.getNumSamples();
-    if (numSamples == 0 || totalNumInputChannels == 0)
+    const int numChannels = buffer.getNumChannels();
+    const int numSamples  = buffer.getNumSamples();
+    if (numChannels == 0 || numSamples == 0)
         return;
 
-    float* left  = buffer.getWritePointer (0);
-    float* right = totalNumInputChannels > 1 ? buffer.getWritePointer (1) : nullptr;
+    const int   mode       = activeMode.load (std::memory_order_relaxed);
+    const float vol        = paramVolume.load   (std::memory_order_relaxed);
+    const float baseRev    = paramReverb.load   (std::memory_order_relaxed);
+    const float pitchSemi  = paramPitch.load    (std::memory_order_relaxed);
+    const float spec       = paramModeSpec.load (std::memory_order_relaxed);
+    const float hitPulse   = collisionReverbPulse.load (std::memory_order_relaxed);
 
-    const float vol       = paramVolume.load();
-    const float revMix    = paramReverb.load();
-    const float semitones = paramPitch.load();
-    const float modeSpec  = paramModeSpec.load();
-    const int   mode      = activeMode.load();
+    const float dt = 1.0f / static_cast<float> (currentSampleRate);
+    const float alphaLow = dt / (0.00106f + dt);
+    const float alphaEq  = dt / (0.00045f + dt); // ~350 Hz кроссовер для EQ Tilt
 
-    // Коэффициент скорости чтения для питч-шифтера
-    const float pitchRatio = std::pow (2.0f, semitones / 12.0f);
-    const bool  pitchActive = std::abs (semitones) > 0.05f;
-    const float grainLen = 1024.0f;
+    const float pitchRatio = std::pow (2.0f, pitchSemi / 12.0f);
+    const float lfoRate = (1.0f - pitchRatio) * (static_cast<float> (currentSampleRate) / 1024.0f);
 
-    float lowAcc = 0.0f;
-    float highAcc = 0.0f;
+    const int combDelaysL[4] = { 1117, 1357, 1613, 1931 };
+    const int combDelaysR[4] = { 1181, 1423, 1697, 1999 };
+    const float feedback = 0.42f + baseRev * 0.42f;
+
+    // Эффективный микс реверберации: в 3-м режиме усиливается при столкновении пуль
+    float effectiveRev = baseRev;
+    if (mode == 2)
+        effectiveRev = juce::jlimit (0.0f, 1.0f, baseRev * 0.35f + hitPulse * spec);
+
+    float* chL = buffer.getWritePointer (0);
+    float* chR = numChannels > 1 ? buffer.getWritePointer (1) : chL;
+
+    float maxLow = 0.0f;
+    float maxHigh = 0.0f;
+    int wPos = scopeWritePos.load (std::memory_order_relaxed);
 
     for (int i = 0; i < numSamples; ++i)
     {
-        float inL = left[i];
-        float inR = right != nullptr ? right[i] : inL;
+        float inL = chL[i];
+        float inR = chR[i];
+        float mono = 0.5f * (inL + inR);
 
-        // 1. Гранулярный Pitch Shifter (с двойным окном Ханна без щелчков)
-        pitchRingL[pitchWritePos] = inL;
-        pitchRingR[pitchWritePos] = inR;
+        // 1. Анализ частот для визуализатора
+        lpState += alphaLow * (mono - lpState);
+        float lowSample  = lpState;
+        float highSample = mono - lpState;
 
-        float procL = inL;
-        float procR = inR;
+        float absLow  = std::abs (lowSample);
+        float absHigh = std::abs (highSample);
+        envLow  = absLow  > envLow  ? absLow  : envLow  * 0.9992f;
+        envHigh = absHigh > envHigh ? absHigh : envHigh * 0.9990f;
 
-        if (pitchActive)
+        if (envLow  > maxLow)  maxLow  = envLow;
+        if (envHigh > maxHigh) maxHigh = envHigh;
+
+        // 2. Питч-шифтер
+        pitchBufL[pitchWritePos] = inL;
+        pitchBufR[pitchWritePos] = inR;
+
+        float pL = inL;
+        float pR = inR;
+
+        if (std::abs (pitchSemi) > 0.05f)
         {
-            pitchReadPhase += (1.0f - pitchRatio);
-            while (pitchReadPhase >= grainLen) pitchReadPhase -= grainLen;
-            while (pitchReadPhase < 0.0f)      pitchReadPhase += grainLen;
+            float p1 = pitchPhase;
+            float p2 = pitchPhase + 0.5f;
+            if (p2 >= 1.0f) p2 -= 1.0f;
 
-            float phase1 = pitchReadPhase;
-            float phase2 = std::fmod (pitchReadPhase + grainLen * 0.5f, grainLen);
+            float d1 = p1 * 1024.0f;
+            float d2 = p2 * 1024.0f;
 
-            auto readGrain = [&] (const std::array<float, pitchBufSize>& ring, float ph) -> float
-            {
-                float readIdx = static_cast<float> (pitchWritePos) - ph;
-                while (readIdx < 0.0f) readIdx += pitchBufSize;
-                int i0 = static_cast<int> (readIdx) % pitchBufSize;
-                int i1 = (i0 + 1) % pitchBufSize;
-                float frac = readIdx - std::floor (readIdx);
-                return ring[i0] * (1.0f - frac) + ring[i1] * frac;
-            };
+            float w1 = 1.0f - std::abs (2.0f * p1 - 1.0f);
+            float w2 = 1.0f - std::abs (2.0f * p2 - 1.0f);
 
-            float w1 = 0.5f * (1.0f - std::cos (2.0f * juce::MathConstants<float>::pi * (phase1 / grainLen)));
-            float w2 = 0.5f * (1.0f - std::cos (2.0f * juce::MathConstants<float>::pi * (phase2 / grainLen)));
+            int idx1 = (pitchWritePos - static_cast<int> (d1) + pitchBufSize) & (pitchBufSize - 1);
+            int idx2 = (pitchWritePos - static_cast<int> (d2) + pitchBufSize) & (pitchBufSize - 1);
 
-            procL = readGrain (pitchRingL, phase1) * w1 + readGrain (pitchRingL, phase2) * w2;
-            procR = readGrain (pitchRingR, phase1) * w1 + readGrain (pitchRingR, phase2) * w2;
+            pL = pitchBufL[idx1] * w1 + pitchBufL[idx2] * w2;
+            pR = pitchBufR[idx1] * w1 + pitchBufR[idx2] * w2;
+
+            pitchPhase += lfoRate * dt;
+            while (pitchPhase >= 1.0f) pitchPhase -= 1.0f;
+            while (pitchPhase < 0.0f)  pitchPhase += 1.0f;
         }
-        pitchWritePos = (pitchWritePos + 1) % pitchBufSize;
 
-        // 2. Режимно-зависимый окрас (в 4-м режиме UZI добавляет легкий хруст/драйв)
-        if (mode == 3 && modeSpec > 1.2f)
+        pitchWritePos = (pitchWritePos + 1) & (pitchBufSize - 1);
+
+        // 3. Уникальная DSP-обработка для выбранного режима
+        float fxL = pL;
+        float fxR = pR;
+
+        if (mode == 0)
         {
-            float drive = 1.0f + (modeSpec - 1.2f) * 1.4f;
-            procL = std::tanh (procL * drive);
-            procR = std::tanh (procR * drive);
+            // Режим 1: EQ Tilt (-1 = Bass Boost / Dark, +1 = Treble Boost / Crystal)
+            eqLowStateL += alphaEq * (fxL - eqLowStateL);
+            eqLowStateR += alphaEq * (fxR - eqLowStateR);
+            float hiL = fxL - eqLowStateL;
+            float hiR = fxR - eqLowStateR;
+
+            float lowGain  = std::pow (10.0f, (-spec * 9.0f) / 20.0f);
+            float highGain = std::pow (10.0f, ( spec * 9.0f) / 20.0f);
+
+            fxL = eqLowStateL * lowGain + hiL * highGain;
+            fxR = eqLowStateR * lowGain + hiR * highGain;
         }
-
-        // 3. Стерео Reverb (Шредер: 4 comb + 1 allpass)
-        float outL = procL;
-        float outR = procR;
-
-        if (revMix > 0.005f && ! combBuffersL[0].empty())
+        else if (mode == 1)
         {
-            float wetL = 0.0f, wetR = 0.0f;
-            float feedback = 0.76f + revMix * 0.16f;
-            float damp = 0.35f;
-
-            for (int c = 0; c < numCombs; ++c)
+            // Режим 2: Bitcrusher (spec: 0..1)
+            if (spec > 0.01f)
             {
-                float bufL = combBuffersL[c][combPosL[c]];
-                combFilterStateL[c] = bufL * (1.0f - damp) + combFilterStateL[c] * damp;
-                combBuffersL[c][combPosL[c]] = procL + combFilterStateL[c] * feedback;
-                combPosL[c] = (combPosL[c] + 1) % static_cast<int> (combBuffersL[c].size());
-                wetL += bufL;
-
-                float bufR = combBuffersR[c][combPosR[c]];
-                combFilterStateR[c] = bufR * (1.0f - damp) + combFilterStateR[c] * damp;
-                combBuffersR[c][combPosR[c]] = procR + combFilterStateR[c] * feedback;
-                combPosR[c] = (combPosR[c] + 1) % static_cast<int> (combBuffersR[c].size());
-                wetR += bufR;
+                float stepHold = 1.0f + spec * spec * 28.0f; // Даунсэмплинг до ~1.5 кГц
+                crushCounter += 1.0f;
+                if (crushCounter >= stepHold)
+                {
+                    crushCounter -= stepHold;
+                    float bits = 16.0f - spec * 12.2f; // От 16 бит до 3.8 бит
+                    float levels = std::pow (2.0f, bits);
+                    crushHoldL = std::round (fxL * levels) / levels;
+                    crushHoldR = std::round (fxR * levels) / levels;
+                }
+                fxL = crushHoldL;
+                fxR = crushHoldR;
             }
+        }
+        else if (mode == 3)
+        {
+            // Режим 4: Distortion (spec: 0..1)
+            if (spec > 0.01f)
+            {
+                float drive = 1.0f + spec * 16.0f;
+                float norm  = 1.0f / std::tanh (drive);
+                fxL = std::tanh (fxL * drive) * norm;
+                fxR = std::tanh (fxR * drive) * norm;
+            }
+        }
 
+        // 4. Стерео реверберация
+        float wetL = 0.0f;
+        float wetR = 0.0f;
+
+        if (effectiveRev > 0.001f)
+        {
+            for (int c = 0; c < 4; ++c)
+            {
+                int iL = combIdx[c] % combDelaysL[c];
+                int iR = combIdx[c] % combDelaysR[c];
+
+                float yL = combL[c][iL];
+                float yR = combR[c][iR];
+
+                combL[c][iL] = fxL + yL * feedback;
+                combR[c][iR] = fxR + yR * feedback;
+
+                wetL += yL;
+                wetR += yR;
+                combIdx[c]++;
+            }
             wetL *= 0.25f;
             wetR *= 0.25f;
-
-            // Allpass диффузия
-            float apOutL = -wetL + allpassL[apPosL];
-            allpassL[apPosL] = wetL + allpassL[apPosL] * 0.5f;
-            apPosL = (apPosL + 1) % static_cast<int> (allpassL.size());
-
-            float apOutR = -wetR + allpassR[apPosR];
-            allpassR[apPosR] = wetR + allpassR[apPosR] * 0.5f;
-            apPosR = (apPosR + 1) % static_cast<int> (allpassR.size());
-
-            outL = procL * (1.0f - revMix * 0.45f) + apOutL * revMix * 0.9f;
-            outR = procR * (1.0f - revMix * 0.45f) + apOutR * revMix * 0.9f;
         }
 
-        // 4. Громкость (Volume) и мягкий лимитер
-        outL = std::tanh (outL * vol);
-        outR = std::tanh (outR * vol);
+        float outL = (fxL * (1.0f - effectiveRev * 0.45f) + wetL * effectiveRev) * vol;
+        float outR = (fxR * (1.0f - effectiveRev * 0.45f) + wetR * effectiveRev) * vol;
 
-        left[i] = outL;
-        if (right != nullptr)
-            right[i] = outR;
+        chL[i] = outL;
+        if (numChannels > 1)
+            chR[i] = outR;
 
-        // 5. Анализ сигнала для визуализатора
-        float mono = 0.5f * (outL + outR);
-        lowPassState += 0.055f * (mono - lowPassState);
-        float highPass = mono - lowPassState;
-
-        lowAcc  += lowPassState * lowPassState;
-        highAcc += highPass * highPass;
-
-        if (i % 2 == 0)
+        if ((i & 3) == 0)
         {
-            waveform[writeIndex].store (mono, std::memory_order_relaxed);
-            writeIndex = (writeIndex + 1) % scopeSize;
+            waveform[wPos].store (0.5f * (outL + outR), std::memory_order_relaxed);
+            wPos = (wPos + 1) % scopeSize;
         }
     }
 
-    float rmsLow  = std::sqrt (lowAcc / static_cast<float> (numSamples));
-    float rmsHigh = std::sqrt (highAcc / static_cast<float> (numSamples));
-
-    lowEnergy.store  (std::max (rmsLow,  lowEnergy.load()  * 0.84f));
-    highEnergy.store (std::max (rmsHigh, highEnergy.load() * 0.84f));
+    scopeWritePos.store (wPos, std::memory_order_relaxed);
+    lowEnergy.store  (maxLow,  std::memory_order_relaxed);
+    highEnergy.store (maxHigh, std::memory_order_relaxed);
 }
 
 juce::AudioProcessorEditor* BlessMiniAudioProcessor::createEditor()
 {
     return new BlessMiniAudioProcessorEditor (*this);
+}
+
+void BlessMiniAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
+{
+    juce::MemoryOutputStream stream (destData, true);
+    stream.writeInt (activeMode.load());
+    stream.writeFloat (paramVolume.load());
+    stream.writeFloat (paramReverb.load());
+    stream.writeFloat (paramPitch.load());
+    stream.writeFloat (paramModeSpec.load());
+}
+
+void BlessMiniAudioProcessor::setStateInformation (const void* data, int sizeInBytes)
+{
+    juce::MemoryInputStream stream (data, static_cast<size_t> (sizeInBytes), false);
+    if (sizeInBytes >= 20)
+    {
+        activeMode.store (stream.readInt());
+        paramVolume.store (stream.readFloat());
+        paramReverb.store (stream.readFloat());
+        paramPitch.store (stream.readFloat());
+        paramModeSpec.store (stream.readFloat());
+    }
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
