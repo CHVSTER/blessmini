@@ -1,98 +1,68 @@
 #pragma once
 #include <JuceHeader.h>
-#include "PluginProcessor.h"
-#include <vector>
 #include <array>
+#include <atomic>
+#include <vector>
 
-class Y2KLookAndFeel : public juce::LookAndFeel_V4
+class BlessMiniAudioProcessor : public juce::AudioProcessor
 {
 public:
-    void drawRotarySlider (juce::Graphics& g, int x, int y, int width, int height,
-                           float sliderPos, float rotaryStartAngle, float rotaryEndAngle,
-                           juce::Slider& slider) override;
-};
+    BlessMiniAudioProcessor();
+    ~BlessMiniAudioProcessor() override = default;
 
-class BlessMiniAudioProcessorEditor : public juce::AudioProcessorEditor,
-                                      private juce::Timer
-{
-public:
-    explicit BlessMiniAudioProcessorEditor (BlessMiniAudioProcessor&);
-    ~BlessMiniAudioProcessorEditor() override;
+    void prepareToPlay (double sampleRate, int samplesPerBlock) override;
+    void releaseResources() override {}
+    void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
 
-    void paint (juce::Graphics&) override;
-    void resized() override;
+    juce::AudioProcessorEditor* createEditor() override;
+    bool hasEditor() const override { return true; }
+
+    const juce::String getName() const override { return "blessmini"; }
+    bool acceptsMidi() const override { return false; }
+    bool producesMidi() const override { return false; }
+    double getTailLengthSeconds() const override { return 1.5; }
+
+    int getNumPrograms() override { return 1; }
+    int getCurrentProgram() override { return 0; }
+    void setCurrentProgram (int) override {}
+    const juce::String getProgramName (int) override { return {}; }
+    void changeProgramName (int, const juce::String&) override {}
+
+    void getStateInformation (juce::MemoryBlock&) override {}
+    void setStateInformation (const void*, int) override {}
+
+    // Аудио-данные для визуализации
+    static constexpr int scopeSize = 256;
+    std::array<std::atomic<float>, scopeSize> waveform {};
+    std::atomic<float> lowEnergy { 0.0f };
+    std::atomic<float> highEnergy { 0.0f };
+
+    // DSP-параметры в реальном времени (управляются из GUI)
+    std::atomic<float> paramVolume   { 1.0f };  // 0.0 .. 2.0
+    std::atomic<float> paramReverb   { 0.0f };  // 0.0 .. 1.0
+    std::atomic<float> paramPitch    { 0.0f };  // -12 .. +12 полутонов
+    std::atomic<float> paramModeSpec { 1.0f };  // Спец-параметр (Drive / Ширина / Скорость)
+    std::atomic<int>   activeMode    { 0 };     // 0..3
 
 private:
-    void timerCallback() override;
-    void switchMode (int newMode);
-    void initVoxelSphere();
+    double currentSampleRate = 44100.0;
+    float lowPassState = 0.0f;
+    int writeIndex = 0;
 
-    // --- Режим 1: 3D Воксельный шар ---
-    struct Voxel
-    {
-        float hx, hy, hz; // Домашняя позиция на сфере
-        float x, y, z;    // Текущая позиция
-        float vx, vy, vz; // Скорость разлета
-        float size;
-        int shade;
-    };
-    std::vector<Voxel> voxels;
-    float rotX = 0.0f, rotY = 0.0f;
+    // Буферы для стерео-ревербератора (4 гребенчатых + 2 allpass)
+    static constexpr int numCombs = 4;
+    std::array<std::vector<float>, numCombs> combBuffersL, combBuffersR;
+    std::array<int, numCombs> combPosL {}, combPosR {};
+    std::array<float, numCombs> combFilterStateL {}, combFilterStateR {};
 
-    // --- Режим 2: Плавные линии из ниоткуда ---
-    struct AetherRibbon
-    {
-        float angle;
-        float speed;
-        float curveFreq;
-        float life;
-        float maxLen;
-        float hue;
-        float thickness;
-    };
-    std::vector<AetherRibbon> ribbons;
+    std::vector<float> allpassL, allpassR;
+    int apPosL = 0, apPosR = 0;
 
-    // --- Режим 3: 4 пушки с краской ---
-    struct PaintDrop
-    {
-        float x, y;
-        float vx, vy;
-        float radius;
-        float life;
-        bool splatted;
-        juce::Colour colour;
-    };
-    std::vector<PaintDrop> paintDrops;
-    std::array<float, 4> cannonRecoil { 0.0f, 0.0f, 0.0f, 0.0f };
-    int cannonTurn = 0;
+    // Буфер для гранулярного питч-шифтера
+    static constexpr int pitchBufSize = 4096;
+    std::array<float, pitchBufSize> pitchRingL {}, pitchRingR {};
+    int pitchWritePos = 0;
+    float pitchReadPhase = 0.0f;
 
-    // --- Режим 4: Хромированное колесо с шипами ---
-    float wheelAngle = 0.0f;
-    static constexpr int numSpikes = 24;
-    std::array<float, numSpikes> spikeLengths {};
-
-    BlessMiniAudioProcessor& audioProcessor;
-    Y2KLookAndFeel y2kLnf;
-    juce::Random rng;
-
-    float phase = 0.0f;
-    float prevLow = 0.0f;
-    float prevHigh = 0.0f;
-    int currentMode = 0;
-    bool isMiniMode = false;
-
-    // Индивидуальные значения 3 ручек для каждого из 4 режимов
-    std::array<std::array<double, 3>, 4> modeKnobValues {{
-        { 1.3, 1.2, 0.85 }, // 01 VOXEL ORB: SENS, BLAST, MAGNET
-        { 1.3, 1.1, 1.20 }, // 02 AETHER FLOW: SENS, FLOW, CURL
-        { 1.3, 1.2, 1.10 }, // 03 CHROMA CANNONS: SENS, RATE, SPLAT
-        { 1.3, 1.2, 1.00 }  // 04 CHROME WHEEL: SENS, SPIKES, RPM
-    }};
-
-    juce::Slider knob1, knob2, knob3;
-    juce::Label label1, label2, label3;
-    juce::TextButton modeButton;
-    juce::TextButton miniButton;
-
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (BlessMiniAudioProcessorEditor)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (BlessMiniAudioProcessor)
 };
