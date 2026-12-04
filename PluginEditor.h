@@ -1,68 +1,130 @@
 #pragma once
 #include <JuceHeader.h>
-#include <array>
-#include <atomic>
+#include "PluginProcessor.h"
 #include <vector>
+#include <array>
 
-class BlessMiniAudioProcessor : public juce::AudioProcessor
+class Y2KLiquidLookAndFeel : public juce::LookAndFeel_V4
 {
 public:
-    BlessMiniAudioProcessor();
-    ~BlessMiniAudioProcessor() override = default;
+    void drawRotarySlider (juce::Graphics& g, int x, int y, int width, int height,
+                           float sliderPos, float rotaryStartAngle, float rotaryEndAngle,
+                           juce::Slider& slider) override;
 
-    void prepareToPlay (double sampleRate, int samplesPerBlock) override;
-    void releaseResources() override {}
-    void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    void drawButtonBackground (juce::Graphics& g, juce::Button& button,
+                               const juce::Colour& backgroundColour,
+                               bool shouldDrawButtonAsHighlighted, bool shouldDrawButtonAsDown) override;
+};
 
-    juce::AudioProcessorEditor* createEditor() override;
-    bool hasEditor() const override { return true; }
+class BlessMiniAudioProcessorEditor : public juce::AudioProcessorEditor,
+                                      private juce::Timer
+{
+public:
+    explicit BlessMiniAudioProcessorEditor (BlessMiniAudioProcessor&);
+    ~BlessMiniAudioProcessorEditor() override;
 
-    const juce::String getName() const override { return "blessmini"; }
-    bool acceptsMidi() const override { return false; }
-    bool producesMidi() const override { return false; }
-    double getTailLengthSeconds() const override { return 1.5; }
-
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
-    void changeProgramName (int, const juce::String&) override {}
-
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
-
-    // Аудио-данные для визуализации
-    static constexpr int scopeSize = 256;
-    std::array<std::atomic<float>, scopeSize> waveform {};
-    std::atomic<float> lowEnergy { 0.0f };
-    std::atomic<float> highEnergy { 0.0f };
-
-    // DSP-параметры в реальном времени (управляются из GUI)
-    std::atomic<float> paramVolume   { 1.0f };  // 0.0 .. 2.0
-    std::atomic<float> paramReverb   { 0.0f };  // 0.0 .. 1.0
-    std::atomic<float> paramPitch    { 0.0f };  // -12 .. +12 полутонов
-    std::atomic<float> paramModeSpec { 1.0f };  // Спец-параметр (Drive / Ширина / Скорость)
-    std::atomic<int>   activeMode    { 0 };     // 0..3
+    void paint (juce::Graphics&) override;
+    void resized() override;
 
 private:
-    double currentSampleRate = 44100.0;
-    float lowPassState = 0.0f;
-    int writeIndex = 0;
+    void timerCallback() override;
+    void switchMode (int newMode);
+    void initVoxelSphere();
+    void initBrickWall();
+    void drawLiquidChromeFrame (juce::Graphics& g, juce::Rectangle<float> bounds, float low, float high);
 
-    // Буферы для стерео-ревербератора (4 гребенчатых + 2 allpass)
-    static constexpr int numCombs = 4;
-    std::array<std::vector<float>, numCombs> combBuffersL, combBuffersR;
-    std::array<int, numCombs> combPosL {}, combPosR {};
-    std::array<float, numCombs> combFilterStateL {}, combFilterStateR {};
+    struct Voxel
+    {
+        float hx, hy, hz;
+        float x, y, z;
+        float vx, vy, vz;
+        float size;
+        int shade;
+    };
+    std::vector<Voxel> voxels;
+    float rotX = 0.0f, rotY = 0.0f;
 
-    std::vector<float> allpassL, allpassR;
-    int apPosL = 0, apPosR = 0;
+    struct KaleidoPattern
+    {
+        float radius;
+        float rotation;
+        float rotSpeed;
+        int petals;
+        int maurerStep;
+        float life;
+        float hue;
+        int styleType;
+    };
+    std::vector<KaleidoPattern> patterns;
 
-    // Буфер для гранулярного питч-шифтера
-    static constexpr int pitchBufSize = 4096;
-    std::array<float, pitchBufSize> pitchRingL {}, pitchRingR {};
-    int pitchWritePos = 0;
-    float pitchReadPhase = 0.0f;
+    struct Rocket
+    {
+        float x, y;
+        float vx, vy;
+        float targetX, targetY;
+        float hue;
+        std::vector<juce::Point<float>> trail;
+    };
+    struct Spark
+    {
+        float x, y;
+        float vx, vy;
+        float life;
+        float size;
+        juce::Colour colour;
+    };
+    std::vector<Rocket> rockets;
+    std::vector<Spark> sparks;
+    std::array<float, 4> batteryRecoil { 0.0f, 0.0f, 0.0f, 0.0f };
+    int batteryTurn = 0;
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (BlessMiniAudioProcessor)
+    struct Brick
+    {
+        float normX, normY, normW, normH;
+        bool isLetterBless;
+        float damage;
+        float hitFlash;
+    };
+    struct Debris
+    {
+        float x, y, vx, vy, rot, vrot, size, life;
+        bool isBrassShell;
+        juce::Colour col;
+    };
+    struct BulletTracer
+    {
+        float x1, y1, x2, y2, life;
+    };
+    std::vector<Brick> bricks;
+    std::vector<Debris> debris;
+    std::vector<BulletTracer> tracers;
+    float uziRecoil = 0.0f;
+    float uziAimX = 0.5f, uziAimY = 0.5f;
+    float muzzleFlash = 0.0f;
+    int shotCooldown = 0;
+
+    BlessMiniAudioProcessor& audioProcessor;
+    Y2KLiquidLookAndFeel y2kLnf;
+    juce::Random rng;
+
+    float phase = 0.0f;
+    float prevLow = 0.0f;
+    float prevHigh = 0.0f;
+    int currentMode = 0;
+    bool isMiniMode = false;
+
+    std::array<std::array<double, 4>, 4> modeKnobValues {{
+        { 1.0, 0.25, 0.0, 1.2 },
+        { 1.0, 0.45, 0.0, 1.3 },
+        { 1.0, 0.35, 0.0, 1.3 },
+        { 1.0, 0.20, 0.0, 1.4 }
+    }};
+
+    juce::Slider knob1, knob2, knob3, knob4;
+    juce::Label label1, label2, label3, label4;
+    juce::Label valLabel1, valLabel2, valLabel3, valLabel4;
+    juce::TextButton modeButton;
+    juce::TextButton miniButton;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (BlessMiniAudioProcessorEditor)
 };
