@@ -38,36 +38,51 @@ private:
     void timerCallback() override;
     void switchMode (int newMode);
     void initGlassPrism();
-    void initBrickWall (int phraseIndex);
+    void initBulletWall (const juce::String& text);
     void drawMonochromeLiquidFrame (juce::Graphics& g, juce::Rectangle<float> bounds, float low, float high);
     void drawChibiGirl (juce::Graphics& g, float x, float y, float scale, bool facingRight, float throwAnim, bool pixelMode, float alpha);
 
+    // Mode 1: Glass Prism + Shockwaves
     struct PrismShard { std::array<Vec3, 3> homeVerts; Vec3 centerHome, offset, vel, rot, vrot; float reflectivity; };
+    struct PrismWave { float radius, maxRadius, life; };
     std::vector<PrismShard> shards;
+    std::vector<PrismWave> prismWaves;
     float prismRotY = 0.0f, prismRotX = 0.25f;
 
-    struct ChibiSticker { float x, y, vx, vy, size, targetSize, rotation, rotSpeed, life, seed; int shapeType; juce::Colour colour; };
+    // Mode 2: Chibi Stickers + Golden Rare + Bounce
+    struct ChibiSticker { float x, y, vx, vy, size, targetSize, rotation, rotSpeed, life; int shapeType; bool isGolden; juce::Colour colour; };
     std::vector<ChibiSticker> stickers;
-    float chibiThrowLeft = 0.0f, chibiThrowRight = 0.0f;
+    float chibiThrowLeft = 0.0f, chibiThrowRight = 0.0f, chibiBounce = 0.0f;
     bool nextThrowLeft = true;
 
+    // Mode 3: Sky Clash + Smoke + Screen Shake + Ricochet Sparks
     struct Rocket { float x, y, vx, vy, hue; int team; std::vector<juce::Point<float>> trail; };
+    struct SmokePuff { float x, y, vx, vy, radius, life; };
     struct Spark { float x, y, vx, vy, life, size; juce::Colour colour; };
     struct Shockwave { float x, y, radius, maxRadius, life; };
     std::vector<Rocket> rockets;
+    std::vector<SmokePuff> smokePuffs;
     std::vector<Spark> sparks;
     std::vector<Shockwave> shockwaves;
     std::array<float, 4> batteryRecoil { 0.0f, 0.0f, 0.0f, 0.0f };
-    float collisionPulse = 0.0f;
+    float collisionPulse = 0.0f, shakeTime = 0.0f;
     int batteryTurn = 0;
 
-    struct Brick { float normX, normY, normW, normH; bool isLetter; float damage, hitFlash, shadeVar; };
+    // Mode 4: Uzi Wall (Bullet Holes + White/Red Color + Custom Text)
+    struct BulletHoleTarget
+    {
+        float normX, normY, radius, seed;
+        bool shot;
+        float flash;
+        std::array<float, 5> crackAngles;
+        std::array<float, 5> crackLengths;
+    };
     struct Debris { float x, y, vx, vy, rot, vrot, size, life; int kind; juce::Colour col; };
     struct BulletTracer { float x1, y1, x2, y2, life; };
-    std::vector<Brick> bricks;
+    std::vector<BulletHoleTarget> bulletTargets;
     std::vector<Debris> debris;
     std::vector<BulletTracer> tracers;
-    int currentPhraseIndex = 0;
+    int wallColorMode = 0; // 0 = White, 1 = Red
     float uziRecoil = 0.0f, uziAimX = 0.5f, uziAimY = 0.5f, muzzleFlash = 0.0f;
     int shotCooldown = 0;
 
@@ -79,17 +94,17 @@ private:
     int currentMode = 0;
     bool isMiniMode = false;
     float modeTransitionAnim = 1.0f;
-    std::array<float, 4> smoothKnobPos { 0.5f, 0.25f, 0.5f, 0.35f };
-    std::array<std::array<double, 4>, 4> modeKnobValues {{
-        { 1.0, 0.20, 0.0, 0.45 }, { 1.0, 0.30, 0.0, 0.00 },
-        { 1.0, 0.25, 0.0, 0.80 }, { 1.0, 0.15, 0.0, 0.00 }
-    }};
+    std::array<float, 4> smoothKnobPos { 0.5f, 0.25f, 0.5f, 0.45f };
 
     juce::Slider knob1, knob2, knob3, knob4;
     juce::Label label1, label2, label3, label4;
     juce::Label valLabel1, valLabel2, valLabel3, valLabel4;
     juce::TextButton modeButton, miniButton;
-    juce::TextButton phraseBtn1, phraseBtn2, phraseBtn3;
+    juce::TextEditor wallTextEditor;
+    juce::TextButton colorWhiteBtn, colorRedBtn, clearWallBtn;
+
+    using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
+    std::unique_ptr<SliderAttachment> att1, att2, att3, att4;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (BlessMiniAudioProcessorEditor)
 };
