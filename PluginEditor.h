@@ -3,6 +3,20 @@
 #include "PluginProcessor.h"
 #include <vector>
 #include <array>
+#include <cmath>
+
+struct Vec3
+{
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+
+    Vec3 operator+ (const Vec3& o) const { return { x + o.x, y + o.y, z + o.z }; }
+    Vec3 operator- (const Vec3& o) const { return { x - o.x, y - o.y, z - o.z }; }
+    Vec3 operator* (float s) const       { return { x * s,   y * s,   z * s }; }
+    Vec3 operator/ (float s) const       { return { x / s,   y / s,   z / s }; }
+
+    Vec3& operator+= (const Vec3& o) { x += o.x; y += o.y; z += o.z; return *this; }
+    float length() const             { return std::sqrt (x * x + y * y + z * z); }
+};
 
 class MonochromeCalligraphyLookAndFeel : public juce::LookAndFeel_V4
 {
@@ -37,12 +51,12 @@ private:
     // --- Режим 1: Стеклянная 3D-призма (осколки) ---
     struct PrismShard
     {
-        std::array<juce::Vector3D<float>, 3> homeVerts; // Вершины треугольного осколка в покое
-        juce::Vector3D<float> centerHome;
-        juce::Vector3D<float> offset;
-        juce::Vector3D<float> vel;
-        juce::Vector3D<float> rot;
-        juce::Vector3D<float> vrot;
+        std::array<Vec3, 3> homeVerts;
+        Vec3 centerHome;
+        Vec3 offset;
+        Vec3 vel;
+        Vec3 rot;
+        Vec3 vrot;
         float reflectivity;
     };
     std::vector<PrismShard> shards;
@@ -59,7 +73,7 @@ private:
         float rotation;
         float rotSpeed;
         float life;
-        int shapeType; // 0=резкая спираль, 1=кривая линия, 2=звезда, 3=сердце, 4=морда котика, 5=крест
+        int shapeType;
         juce::Colour colour;
         float seed;
     };
@@ -99,7 +113,7 @@ private:
     struct Debris
     {
         float x, y, vx, vy, rot, vrot, size, life;
-        int kind; // 0 = осколок кирпича, 1 = латунная гильза, 2 = искра рикошета
+        int kind;
         juce::Colour col;
     };
     struct BulletTracer
@@ -124,15 +138,14 @@ private:
     int currentMode = 0;
     bool isMiniMode = false;
 
-    // Анимация переключения режимов и сглаживание крутилок
     float modeTransitionAnim = 1.0f;
     std::array<float, 4> smoothKnobPos { 0.5f, 0.25f, 0.5f, 0.35f };
 
     std::array<std::array<double, 4>, 4> modeKnobValues {{
-        { 1.0, 0.25, 0.0, 1.3 }, // 01 Glass Prism:  Volume, Reverb, Pitch, Fracture
-        { 1.0, 0.45, 0.0, 1.4 }, // 02 Pop-Sigils:   Volume, Reverb, Pitch, Density
-        { 1.0, 0.35, 0.0, 1.3 }, // 03 Fireworks:    Volume, Reverb, Pitch, Burst
-        { 1.0, 0.20, 0.0, 1.5 }  // 04 Uzi Bless:    Volume, Reverb, Pitch, FireRate
+        { 1.0, 0.25, 0.0, 1.3 },
+        { 1.0, 0.45, 0.0, 1.4 },
+        { 1.0, 0.35, 0.0, 1.3 },
+        { 1.0, 0.20, 0.0, 1.5 }
     }};
 
     juce::Slider knob1, knob2, knob3, knob4;
