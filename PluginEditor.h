@@ -34,28 +34,37 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
 
+    void mouseMove (const juce::MouseEvent& e) override;
+    void mouseDrag (const juce::MouseEvent& e) override;
+    void mouseDown (const juce::MouseEvent& e) override;
+    void mouseUp   (const juce::MouseEvent& e) override;
+
 private:
     void timerCallback() override;
     void switchMode (int newMode);
-    void initGlassPrism();
+    void initGlassShape (int shapeIdx);
     void initBulletWall (const juce::String& text);
     void drawMonochromeLiquidFrame (juce::Graphics& g, juce::Rectangle<float> bounds, float low, float high);
-    void drawChibiGirl (juce::Graphics& g, float x, float y, float scale, bool facingRight, float throwAnim, bool pixelMode, float alpha);
+    void drawChibiGirl (juce::Graphics& g, float x, float y, float scale, bool facingRight, float throwAnim, float dancePhase, int actionMode, bool pixelMode, float alpha);
 
-    // Mode 1: Glass Prism + Shockwaves
+    // Mode 1: 5 Geometric Shapes + Shockwaves
     struct PrismShard { std::array<Vec3, 3> homeVerts; Vec3 centerHome, offset, vel, rot, vrot; float reflectivity; };
     struct PrismWave { float radius, maxRadius, life; };
     std::vector<PrismShard> shards;
     std::vector<PrismWave> prismWaves;
+    int currentShapeIndex = 0; // 0: Prism, 1: Cube, 2: Octa, 3: Torus, 4: Star
     float prismRotY = 0.0f, prismRotX = 0.25f;
 
-    // Mode 2: Chibi Stickers + Golden Rare + Bounce
-    struct ChibiSticker { float x, y, vx, vy, size, targetSize, rotation, rotSpeed, life; int shapeType; bool isGolden; juce::Colour colour; };
+    // Mode 2: Chibi Stickers (0: Dance, 1: Static, 2: Bombs)
+    struct ChibiSticker { float x, y, vx, vy, size, targetSize, rotation, rotSpeed, life; int shapeType; bool isGolden, isBomb; juce::Colour colour; };
+    struct ChibiExplosion { float x, y, radius, maxRadius, life; };
     std::vector<ChibiSticker> stickers;
-    float chibiThrowLeft = 0.0f, chibiThrowRight = 0.0f, chibiBounce = 0.0f;
+    std::vector<ChibiExplosion> chibiExplosions;
+    int chibiActionMode = 0;
+    float chibiThrowLeft = 0.0f, chibiThrowRight = 0.0f, chibiBounce = 0.0f, chibiDancePhase = 0.0f;
     bool nextThrowLeft = true;
 
-    // Mode 3: Sky Clash + Smoke + Screen Shake + Ricochet Sparks
+    // Mode 3: Sky Clash (Auto / Manual Turret Control)
     struct Rocket { float x, y, vx, vy, hue; int team; std::vector<juce::Point<float>> trail; };
     struct SmokePuff { float x, y, vx, vy, radius, life; };
     struct Spark { float x, y, vx, vy, life, size; juce::Colour colour; };
@@ -67,8 +76,12 @@ private:
     std::array<float, 4> batteryRecoil { 0.0f, 0.0f, 0.0f, 0.0f };
     float collisionPulse = 0.0f, shakeTime = 0.0f;
     int batteryTurn = 0;
+    bool isManualTurret = false;
+    bool isMouseFiring = false;
+    juce::Point<float> turretAimPos { 260.0f, 260.0f };
+    int manualFireCooldown = 0;
 
-    // Mode 4: Uzi Wall (Bullet Holes + White/Red Color + Custom Text)
+    // Mode 4: Uzi Wall (Auto-reset every 15s + Bullet Holes + White/Red + Custom Text)
     struct BulletHoleTarget
     {
         float normX, normY, radius, seed;
@@ -82,9 +95,10 @@ private:
     std::vector<BulletHoleTarget> bulletTargets;
     std::vector<Debris> debris;
     std::vector<BulletTracer> tracers;
-    int wallColorMode = 0; // 0 = White, 1 = Red
+    int wallColorMode = 0;
     float uziRecoil = 0.0f, uziAimX = 0.5f, uziAimY = 0.5f, muzzleFlash = 0.0f;
     int shotCooldown = 0;
+    float wallResetTimer = 0.0f;
 
     BlessMiniAudioProcessor& audioProcessor;
     MonochromeCalligraphyLookAndFeel monoLnf;
@@ -100,6 +114,11 @@ private:
     juce::Label label1, label2, label3, label4;
     juce::Label valLabel1, valLabel2, valLabel3, valLabel4;
     juce::TextButton modeButton, miniButton;
+
+    // Mode-specific sub-controls
+    juce::TextButton shapeSelectBtn;
+    juce::TextButton chibiModeBtn;
+    juce::TextButton turretControlBtn;
     juce::TextEditor wallTextEditor;
     juce::TextButton colorWhiteBtn, colorRedBtn, clearWallBtn;
 
