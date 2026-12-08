@@ -2,6 +2,14 @@
 #include "PluginEditor.h"
 #include <cmath>
 
+static inline float fastTanh (float x) noexcept
+{
+    if (x < -3.0f) return -1.0f;
+    if (x >  3.0f) return  1.0f;
+    float x2 = x * x;
+    return x * (27.0f + x2) / (27.0f + 9.0f * x2);
+}
+
 juce::AudioProcessorValueTreeState::ParameterLayout BlessMiniAudioProcessor::createParameterLayout()
 {
     std::vector<std::unique_ptr<juce::RangedAudioParameter>> params;
@@ -26,13 +34,11 @@ void BlessMiniAudioProcessor::prepareToPlay (double sampleRate, int)
 {
     currentSampleRate = sampleRate > 0.0 ? sampleRate : 44100.0;
     lpState = envLow = envHigh = 0.0f;
-    pitchWritePos = 0;
-    pitchPhase = 0.0f;
+    pitchWritePos = 0; pitchPhase = 0.0f;
     crushHoldL = crushHoldR = crushCounter = 0.0f;
     for (auto& c : combL) c.fill (0.0f);
     for (auto& c : combR) c.fill (0.0f);
-    pitchBufL.fill (0.0f);
-    pitchBufR.fill (0.0f);
+    pitchBufL.fill (0.0f); pitchBufR.fill (0.0f);
 }
 
 void BlessMiniAudioProcessor::releaseResources() {}
@@ -58,13 +64,24 @@ void BlessMiniAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
     if (mode == 2 && timePulse > 0.01f)
         effectivePitch -= timePulse * spec * 10.0f;
 
-    const float pitchRatio = std::pow (2.0f, effectivePitch / 12.0f);
-    const float lfoRate = (1.0f - pitchRatio) * (static_cast<float> (currentSampleRate) / 1024.0f);
+    const bool  hasPitch   = std::abs (effectivePitch) > 0.05f;
+    const float pitchRatio = hasPitch ? std::pow (2.0f, effectivePitch / 12.0f) : 1.0f;
+    const float lfoStep    = (1.0f - pitchRatio) * (static_cast<float> (currentSampleRate) / 1024.0f) * dt;
     const float effectiveRev = (mode == 0) ? juce::jlimit (0.0f, 1.0f, baseRev * 0.35f + spec * 0.85f) : baseRev;
+    const bool  hasReverb  = effectiveRev > 0.001f;
+
+    const float stepHold = (mode == 1) ? (1.0f + spec * spec * 28.0f) : 1.0f;
+    const float crushLevels = (mode == 1 && spec > 0.01f) ? std::pow (2.0f, 16.0f - spec * 12.2f) : 1.0f;
+    const float invCrushLevels = 1.0f / crushLevels;
+    const float fadeGain = (mode == 2) ? (1.0f - juce::jlimit (0.0f, 0.88f, timePulse * spec * 0.85f)) : 1.0f;
+    const float drive = 1.0f + spec * 18.0f;
+    const float invNormDrive = (mode == 3 && spec > 0.01f) ? (1.0f / fastTanh (drive)) : 1.0f;
 
     const int combDelaysL[4] = { 1117, 1357, 1613, 1931 };
     const int combDelaysR[4] = { 1181, 1423, 1697, 1999 };
     const float feedback = 0.42f + effectiveRev * 0.44f;
+    const float dryMix = (1.0f - effectiveRev * 0.45f) * vol;
+    const float wetMix = effectiveRev * vol * 0.25f;
 
     float* chL = buffer.getWritePointer (0);
     float* chR = numChannels > 1 ? buffer.getWritePointer (1) : chL;
@@ -83,9 +100,9 @@ void BlessMiniAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
 
         pitchBufL[pitchWritePos] = inL;
         pitchBufR[pitchWritePos] = inR;
-        float pL = inL, pR = inR;
+        float fxL = inL, fxR = inR;
 
-        if (std::abs (effectivePitch) > 0.05f)
+        if (hasPitch)
         {
             float p1 = pitchPhase, p2 = pitchPhase + 0.5f;
             if (p2 >= 1.0f) p2 -= 1.0f;
@@ -93,44 +110,39 @@ void BlessMiniAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
             float w2 = 1.0f - std::abs (2.0f * p2 - 1.0f);
             int idx1 = (pitchWritePos - static_cast<int> (p1 * 1024.0f) + pitchBufSize) & (pitchBufSize - 1);
             int idx2 = (pitchWritePos - static_cast<int> (p2 * 1024.0f) + pitchBufSize) & (pitchBufSize - 1);
-            pL = pitchBufL[idx1] * w1 + pitchBufL[idx2] * w2;
-            pR = pitchBufR[idx1] * w1 + pitchBufR[idx2] * w2;
-            pitchPhase += lfoRate * dt;
-            while (pitchPhase >= 1.0f) pitchPhase -= 1.0f;
-            while (pitchPhase < 0.0f)  pitchPhase += 1.0f;
+            fxL = pitchBufL[idx1] * w1 + pitchBufL[idx2] * w2;
+            fxR = pitchBufR[idx1] * w1 + pitchBufR[idx2] * w2;
+            pitchPhase += lfoStep;
+            if (pitchPhase >= 1.0f) pitchPhase -= 1.0f;
+            else if (pitchPhase < 0.0f) pitchPhase += 1.0f;
         }
         pitchWritePos = (pitchWritePos + 1) & (pitchBufSize - 1);
 
-        float fxL = pL, fxR = pR;
         if (mode == 1 && spec > 0.01f)
         {
-            float stepHold = 1.0f + spec * spec * 28.0f;
             crushCounter += 1.0f;
             if (crushCounter >= stepHold)
             {
                 crushCounter -= stepHold;
-                float levels = std::pow (2.0f, 16.0f - spec * 12.2f);
-                crushHoldL = std::round (fxL * levels) / levels;
-                crushHoldR = std::round (fxR * levels) / levels;
+                crushHoldL = std::round (fxL * crushLevels) * invCrushLevels;
+                crushHoldR = std::round (fxR * crushLevels) * invCrushLevels;
             }
             fxL = crushHoldL; fxR = crushHoldR;
         }
         else if (mode == 2)
         {
-            float fadeGain = 1.0f - juce::jlimit (0.0f, 0.88f, timePulse * spec * 0.85f);
             fxL *= fadeGain; fxR *= fadeGain;
         }
         else if (mode == 3 && spec > 0.01f)
         {
-            float drive = 1.0f + spec * 18.0f;
-            float norm  = 1.0f / std::tanh (drive);
-            fxL = std::tanh (fxL * drive) * norm;
-            fxR = std::tanh (fxR * drive) * norm;
+            fxL = fastTanh (fxL * drive) * invNormDrive;
+            fxR = fastTanh (fxR * drive) * invNormDrive;
         }
 
-        float wetL = 0.0f, wetR = 0.0f;
-        if (effectiveRev > 0.001f)
+        float outL = fxL * dryMix, outR = fxR * dryMix;
+        if (hasReverb)
         {
+            float wetL = 0.0f, wetR = 0.0f;
             for (int c = 0; c < 4; ++c)
             {
                 int iL = combIdx[c] % combDelaysL[c], iR = combIdx[c] % combDelaysR[c];
@@ -140,15 +152,14 @@ void BlessMiniAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
                 wetL += yL; wetR += yR;
                 combIdx[c]++;
             }
-            wetL *= 0.25f; wetR *= 0.25f;
+            outL += wetL * wetMix;
+            outR += wetR * wetMix;
         }
 
-        float outL = (fxL * (1.0f - effectiveRev * 0.45f) + wetL * effectiveRev) * vol;
-        float outR = (fxR * (1.0f - effectiveRev * 0.45f) + wetR * effectiveRev) * vol;
         chL[i] = outL;
         if (numChannels > 1) chR[i] = outR;
 
-        if ((i & 3) == 0)
+        if ((i & 7) == 0)
         {
             waveform[wPos].store (0.5f * (outL + outR), std::memory_order_relaxed);
             wPos = (wPos + 1) % scopeSize;
@@ -168,6 +179,7 @@ void BlessMiniAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     state.setProperty ("activeMode", activeMode.load(), nullptr);
     state.setProperty ("customWallText", customWallText, nullptr);
     state.setProperty ("wallBulletColorMode", wallBulletColorMode, nullptr);
+    state.setProperty ("uiThemeIndex", uiThemeIndex, nullptr);
     std::unique_ptr<juce::XmlElement> xml (state.createXml());
     copyXmlToBinary (*xml, destData);
 }
@@ -182,6 +194,7 @@ void BlessMiniAudioProcessor::setStateInformation (const void* data, int sizeInB
         activeMode.store ((int) tree.getProperty ("activeMode", 0));
         customWallText = tree.getProperty ("customWallText", "BLESSOUT").toString();
         wallBulletColorMode = (int) tree.getProperty ("wallBulletColorMode", 0);
+        uiThemeIndex = (int) tree.getProperty ("uiThemeIndex", 0);
     }
 }
 
