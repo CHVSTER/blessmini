@@ -16,9 +16,16 @@ struct Vec3
     float length() const                 { return std::sqrt (x * x + y * y + z * z); }
 };
 
+struct UiThemePalette
+{
+    juce::Colour bgTopLeft, bgMid1, bgMid2, bgBotRight;
+    juce::Colour accentPrimary, accentSecondary, textPrimary, textSecondary, borderGlow;
+};
+
 class MonochromeCalligraphyLookAndFeel : public juce::LookAndFeel_V4
 {
 public:
+    UiThemePalette palette;
     void drawRotarySlider (juce::Graphics& g, int x, int y, int width, int height,
                            float sliderPos, float rotaryStartAngle, float rotaryEndAngle, juce::Slider&) override;
     void drawButtonBackground (juce::Graphics& g, juce::Button& button, const juce::Colour&,
@@ -41,18 +48,28 @@ public:
 
 private:
     void timerCallback() override;
+    void applyTheme (int themeIdx);
     void switchMode (int newMode);
     void initGlassShape (int shapeIdx);
+    void buildCustomDrawnShape();
     void initBulletWall (const juce::String& text);
-    void drawMonochromeLiquidFrame (juce::Graphics& g, juce::Rectangle<float> bounds, float low, float high);
+    void rebuildCachedBackdrop (int w, int h);
     void drawChibiGirl (juce::Graphics& g, float x, float y, float scale, bool facingRight, float throwAnim, float dancePhase, int actionMode, bool pixelMode, float alpha);
 
-    // Mode 1: 5 Geometric Shapes + Shockwaves
+    // Themes: 0 = Mono, 1 = Pastel, 2 = Neon, 3 = Cold
+    int currentTheme = 0;
+    UiThemePalette theme;
+    juce::Image cachedBackdrop;
+    int cachedW = 0, cachedH = 0, cachedTheme = -1;
+
+    // Mode 1: 5 Shapes + 6th Custom Draw
     struct PrismShard { std::array<Vec3, 3> homeVerts; Vec3 centerHome, offset, vel, rot, vrot; float reflectivity; };
     struct PrismWave { float radius, maxRadius, life; };
     std::vector<PrismShard> shards;
     std::vector<PrismWave> prismWaves;
-    int currentShapeIndex = 0; // 0: Prism, 1: Cube, 2: Octa, 3: Torus, 4: Star
+    std::vector<juce::Point<float>> customStrokePoints;
+    bool isDrawingShape = false;
+    int currentShapeIndex = 0; // 0: Prism, 1: Cube, 2: Octa, 3: Torus, 4: Star, 5: Draw
     float prismRotY = 0.0f, prismRotX = 0.25f;
 
     // Mode 2: Chibi Stickers (0: Dance, 1: Static, 2: Bombs)
@@ -64,7 +81,7 @@ private:
     float chibiThrowLeft = 0.0f, chibiThrowRight = 0.0f, chibiBounce = 0.0f, chibiDancePhase = 0.0f;
     bool nextThrowLeft = true;
 
-    // Mode 3: Sky Clash (Auto / Manual Turret Control)
+    // Mode 3: Sky Clash
     struct Rocket { float x, y, vx, vy, hue; int team; std::vector<juce::Point<float>> trail; };
     struct SmokePuff { float x, y, vx, vy, radius, life; };
     struct Spark { float x, y, vx, vy, life, size; juce::Colour colour; };
@@ -76,12 +93,11 @@ private:
     std::array<float, 4> batteryRecoil { 0.0f, 0.0f, 0.0f, 0.0f };
     float collisionPulse = 0.0f, shakeTime = 0.0f;
     int batteryTurn = 0;
-    bool isManualTurret = false;
-    bool isMouseFiring = false;
+    bool isManualTurret = false, isMouseFiring = false;
     juce::Point<float> turretAimPos { 260.0f, 260.0f };
     int manualFireCooldown = 0;
 
-    // Mode 4: Uzi Wall (Auto-reset every 15s + Bullet Holes + White/Red + Custom Text)
+    // Mode 4: Uzi Wall
     struct BulletHoleTarget
     {
         float normX, normY, radius, seed;
@@ -113,10 +129,9 @@ private:
     juce::Slider knob1, knob2, knob3, knob4;
     juce::Label label1, label2, label3, label4;
     juce::Label valLabel1, valLabel2, valLabel3, valLabel4;
-    juce::TextButton modeButton, miniButton;
+    juce::TextButton modeButton, themeButton, miniButton;
 
-    // Mode-specific sub-controls
-    juce::TextButton shapeSelectBtn;
+    juce::TextButton shapeSelectBtn, clearDrawBtn;
     juce::TextButton chibiModeBtn;
     juce::TextButton turretControlBtn;
     juce::TextEditor wallTextEditor;
