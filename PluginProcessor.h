@@ -37,6 +37,7 @@ public:
     std::atomic<float> collisionTimePulse { 0.0f };
     juce::String customWallText { "BLESSOUT" };
     int wallBulletColorMode { 0 }; // 0 = White, 1 = Red
+    int uiThemeIndex { 0 };        // 0 = Mono, 1 = Pastel, 2 = Neon, 3 = Cold
 
     std::atomic<float> lowEnergy  { 0.0f };
     std::atomic<float> highEnergy { 0.0f };
