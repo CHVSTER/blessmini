@@ -156,7 +156,7 @@ BlessMiniAudioProcessorEditor::BlessMiniAudioProcessorEditor (BlessMiniAudioProc
     initBulletWall (audioProcessor.customWallText);
     switchMode (audioProcessor.activeMode.load());
     setSize (520, 580);
-    startTimerHz (45); // Optimized 45 FPS for smooth visuals + low FL Studio CPU load
+    startTimerHz (45);
 }
 
 BlessMiniAudioProcessorEditor::~BlessMiniAudioProcessorEditor() { setLookAndFeel (nullptr); }
@@ -919,7 +919,7 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
     }
 
     if (modeTransitionAnim < 1.0f) { g.setColour (theme.accentPrimary.withAlpha ((1.0f - modeTransitionAnim) * 0.20f)); g.fillRect (0.0f, topH, w, visH); }
-    g.setColour (theme.borderGlow.withAlpha (0.78f)); g.drawRect (bounds.reduced (0.5f), 1.8f);
+    g.setColour (theme.borderGlow.withAlpha (0.78f)); g.drawRect (getLocalBounds().toFloat().reduced (0.5f), 1.8f);
     float ro = 6.5f, rv[4][2] = { { ro, ro }, { w - ro, ro }, { ro, h - ro }, { w - ro, h - ro } };
     g.setColour (theme.accentPrimary); for (auto& pt : rv) g.fillEllipse (pt[0] - 2.0f, pt[1] - 2.0f, 4.0f, 4.0f);
 }
