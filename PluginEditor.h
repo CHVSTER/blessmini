@@ -23,7 +23,7 @@ struct UiThemePalette
     juce::Colour accentPrimary, accentSecondary, textPrimary, textSecondary, borderGlow;
 };
 
-class MonochromeCalligraphyLookAndFeel : public juce::LookAndFeel_V4
+class DetailedHardwareLookAndFeel : public juce::LookAndFeel_V4
 {
 public:
     UiThemePalette palette;
@@ -42,7 +42,6 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
 
-    void mouseMove (const juce::MouseEvent& e) override;
     void mouseDrag (const juce::MouseEvent& e) override;
     void mouseDown (const juce::MouseEvent& e) override;
     void mouseUp   (const juce::MouseEvent& e) override;
@@ -56,14 +55,23 @@ private:
     void initSingularity();
     void initBulletWall (const juce::String& text);
     void loadVideoFile (const juce::File& file);
-    void rebuildCachedBackdrop (int w, int h);
+    void rebuildTexturedChassis (int w, int h);
+
+    void drawHexBolt (juce::Graphics& g, float cx, float cy, float r);
+    void drawPhoneEnvironmentIcon (juce::Graphics& g, int fxIdx, juce::Rectangle<float> box, bool active);
 
     int currentTheme = 0;
-    UiThemePalette theme;
-    juce::Image cachedBackdrop;
+    UiThemePalette theme, prevThemePalette;
+    float themeFade = 1.0f;
+
+    juce::Image cachedChassis;
     int cachedW = 0, cachedH = 0, cachedTheme = -1;
 
-    // Mode 1: 5 Shapes + 6th Custom Draw
+    // Ambient floating dust motes across all modes
+    struct AmbientMote { float x, y, vx, vy, size, phase; };
+    std::vector<AmbientMote> ambientMotes;
+
+    // Mode 1: Glass Prism
     struct PrismShard { std::array<Vec3, 3> homeVerts; Vec3 centerHome, offset, vel, rot, vrot; float reflectivity; };
     struct PrismWave { float radius, maxRadius, life; };
     std::vector<PrismShard> shards;
@@ -73,37 +81,18 @@ private:
     int currentShapeIndex = 0;
     float prismRotY = 0.0f, prismRotX = 0.25f;
 
-    // Mode 2: Singularity (Detailed Gravitational Suction + Warmth)
-    struct VortexParticle
-    {
-        float angle;
-        float radius;
-        float baseSpeed;
-        float size;
-        float heat;
-        float trailLen;
-        int layer; // 0 = outer dust, 1 = mid plasma, 2 = inner photon stream
-    };
+    // Mode 2: Singularity (Detailed Black Hole + Soft Saturation)
+    struct VortexParticle { float angle, radius, baseSpeed, size, heat, trailLen; int layer; };
     std::vector<VortexParticle> vortexParticles;
     int singularityPalette = 0;
     float singularitySpin = 0.0f;
-    float smoothLow = 0.0f, smoothHigh = 0.0f;
 
-    // Mode 3: Sky Clash
-    struct Rocket { float x, y, vx, vy, hue; int team; std::vector<juce::Point<float>> trail; };
-    struct SmokePuff { float x, y, vx, vy, radius, life; };
-    struct Spark { float x, y, vx, vy, life, size; juce::Colour colour; };
-    struct Shockwave { float x, y, radius, maxRadius, life; };
-    std::vector<Rocket> rockets;
-    std::vector<SmokePuff> smokePuffs;
-    std::vector<Spark> sparks;
-    std::vector<Shockwave> shockwaves;
-    std::array<float, 4> batteryRecoil { 0.0f, 0.0f, 0.0f, 0.0f };
-    float collisionPulse = 0.0f, shakeTime = 0.0f;
-    int batteryTurn = 0;
-    bool isManualTurret = false, isMouseFiring = false;
-    juce::Point<float> turretAimPos { 260.0f, 260.0f };
-    int manualFireCooldown = 0;
+    // Mode 3: Pocket Phone (6 Interactive Image Buttons)
+    int phoneEffectIndex = 0; // 0: Walkie, 1: Underwater, 2: Vinyl, 3: Soft Walls, 4: Rain, 5: Open Air
+    std::array<juce::Rectangle<float>, 6> phoneBtnRects {};
+    std::array<float, 6> phoneBtnHoverAnim { 0, 0, 0, 0, 0, 0 };
+    struct RainDrop { float x, y, len, speed; };
+    std::vector<RainDrop> phoneRainDrops;
 
     // Mode 4: Uzi Wall
     struct BulletHoleTarget
@@ -124,36 +113,40 @@ private:
     int shotCooldown = 0;
     float wallResetTimer = 0.0f;
 
-    // Mode 5: Clean Local Video Player (Lazy-initialized so FL Studio never fails loading)
+    // Mode 5: DirectShow Video Deck
     std::unique_ptr<juce::VideoComponent> videoPlayer;
     bool isVideoLoaded = false;
-    juce::String videoStatusText { "Click 'Load Video' to play your video file" };
+    juce::File currentVideoFile;
+    juce::String videoStatusText { "Select any video file (.mp4, .avi, .wmv, .mov)" };
     std::unique_ptr<juce::FileChooser> fileChooser;
 
     BlessMiniAudioProcessor& audioProcessor;
-    MonochromeCalligraphyLookAndFeel monoLnf;
+    DetailedHardwareLookAndFeel hardwareLnf;
     juce::Random rng;
 
     float phase = 0.0f, prevLow = 0.0f, prevHigh = 0.0f;
+    float smoothLow = 0.0f, smoothHigh = 0.0f;
     int lastObservedMode = -1, lastObservedSubMode = -1;
     bool isMiniMode = false;
     float modeTransitionAnim = 1.0f;
-    std::array<float, 4> smoothKnobPos { 0.5f, 0.25f, 0.5f, 0.45f };
+    std::array<float, 2> smoothKnobPos { 0.5f, 0.45f };
 
-    juce::Slider knob1, knob2, knob3, knob4;
-    juce::Label label1, label2, label3, label4;
-    juce::Label valLabel1, valLabel2, valLabel3, valLabel4;
-    juce::TextButton modeButton, themeButton, miniButton;
+    // Only 2 Big Detailed Knobs (Output & Mode FX)
+    juce::Slider knobVol, knobFx;
+    juce::Label labelVol, labelFx;
+    juce::Label valLabelVol, valLabelFx;
+
+    juce::TextButton modeButton, miniButton;
+    std::array<juce::Rectangle<float>, 4> themeSwatchRects {};
 
     juce::TextButton shapeSelectBtn, clearDrawBtn;
     juce::TextButton singularityColorBtn;
-    juce::TextButton turretControlBtn;
     juce::TextEditor wallTextEditor;
     juce::TextButton colorWhiteBtn, colorRedBtn, clearWallBtn;
-    juce::TextButton loadVideoBtn;
+    juce::TextButton loadVideoBtn, playPauseVideoBtn, externalPlayerBtn;
 
     using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
-    std::unique_ptr<SliderAttachment> att1, att2, att3, att4;
+    std::unique_ptr<SliderAttachment> attVol, attFx;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (BlessMiniAudioProcessorEditor)
 };
