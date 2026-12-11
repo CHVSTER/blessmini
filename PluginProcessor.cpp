@@ -36,8 +36,9 @@ void BlessMiniAudioProcessor::prepareToPlay (double sampleRate, int)
 {
     currentSampleRate = sampleRate > 0.0 ? sampleRate : 44100.0;
     lpState = envLow = envHigh = 0.0f;
+    warmLpL = warmLpR = 0.0f;
     phaserStateL = phaserStateR = 0.0f;
-    pitchWritePos = 0; pitchPhase = 0.0f;
+    pitchWritePos = 0; pitchPhase = 0.0f; pullLfoPhase = 0.0f;
     for (auto& c : combL) c.fill (0.0f);
     for (auto& c : combR) c.fill (0.0f);
     pitchBufL.fill (0.0f); pitchBufR.fill (0.0f);
@@ -62,8 +63,11 @@ void BlessMiniAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
     const float dt = 1.0f / static_cast<float> (currentSampleRate);
     const float alphaLow = dt / (0.00106f + dt);
 
+    // Mode 1 (Singularity): Black hole gravitational pitch pull down
     float effectivePitch = pitchSemi;
-    if (mode == 2 && timePulse > 0.01f)
+    if (mode == 1 && spec > 0.01f)
+        effectivePitch -= spec * spec * 2.2f;
+    else if (mode == 2 && timePulse > 0.01f)
         effectivePitch -= timePulse * spec * 10.0f;
 
     const bool  hasPitch   = std::abs (effectivePitch) > 0.05f;
@@ -72,10 +76,11 @@ void BlessMiniAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
     const float effectiveRev = (mode == 0) ? juce::jlimit (0.0f, 1.0f, baseRev * 0.35f + spec * 0.85f) : baseRev;
     const bool  hasReverb  = effectiveRev > 0.001f;
 
-    // Mode 1 (Singularity): Warm++ multi-stage saturation
-    const float satDrive = 1.0f + spec * spec * 22.0f;
-    const float satNorm  = (mode == 1 && spec > 0.01f) ? (1.0f / fastTanh (satDrive)) : 1.0f;
-    const float asymBias = (mode == 1) ? (spec * 0.24f) : 0.0f;
+    // Mode 1 (Singularity): Warm analog suction (warmth + low-end velvet + vacuum compression)
+    const float warmDrive  = 1.0f + spec * 5.2f;
+    const float warmNorm   = (mode == 1 && spec > 0.01f) ? (1.0f / fastTanh (warmDrive)) : 1.0f;
+    const float warmCutoff = juce::jlimit (0.06f, 0.96f, 0.92f - spec * 0.78f);
+    const float pullStep   = (1.2f + spec * 3.5f) * dt;
 
     // Mode 2 (Sky Clash): Time fade
     const float fadeGain = (mode == 2) ? (1.0f - juce::jlimit (0.0f, 0.88f, timePulse * spec * 0.85f)) : 1.0f;
@@ -83,9 +88,6 @@ void BlessMiniAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
     // Mode 3 (Uzi Wall): Hard distortion
     const float distDrive = 1.0f + spec * 18.0f;
     const float distNorm  = (mode == 3 && spec > 0.01f) ? (1.0f / fastTanh (distDrive)) : 1.0f;
-
-    // Mode 4 (Media Deck): Smooth LP sweep filter
-    const float vidCut = juce::jlimit (0.05f, 0.95f, 0.12f + spec * 0.82f);
 
     const int combDelaysL[4] = { 1117, 1357, 1613, 1931 };
     const int combDelaysR[4] = { 1181, 1423, 1697, 1999 };
@@ -130,10 +132,25 @@ void BlessMiniAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
 
         if (mode == 1 && spec > 0.01f)
         {
-            float sL = fastTanh ((fxL + asymBias * fxL * fxL) * satDrive) * satNorm;
-            float sR = fastTanh ((fxR + asymBias * fxR * fxR) * satDrive) * satNorm;
-            fxL = fxL * (1.0f - spec * 0.35f) + sL * (0.65f + spec * 0.35f);
-            fxR = fxR * (1.0f - spec * 0.35f) + sR * (0.65f + spec * 0.35f);
+            // Gravitational suction: pulls stereo image inward + warm velvet filter + tube saturation
+            pullLfoPhase += pullStep;
+            if (pullLfoPhase >= 1.0f) pullLfoPhase -= 1.0f;
+            float vortexMod = 1.0f - spec * 0.14f * (0.5f + 0.5f * std::sin (pullLfoPhase * 6.28318f));
+
+            float mid  = 0.5f * (fxL + fxR);
+            float side = 0.5f * (fxL - fxR) * (1.0f - spec * 0.55f); // Sucks stereo field into center singularity
+            float mL = mid + side, mR = mid - side;
+
+            warmLpL += warmCutoff * (mL - warmLpL);
+            warmLpR += warmCutoff * (mR - warmLpR);
+
+            float satL = fastTanh ((warmLpL + 0.16f * spec * warmLpL * warmLpL) * warmDrive) * warmNorm;
+            float satR = fastTanh ((warmLpR + 0.16f * spec * warmLpR * warmLpR) * warmDrive) * warmNorm;
+
+            // Gentle suction ducking at extreme singularity pull
+            float eventHorizonAtten = 1.0f - (spec * spec * 0.28f);
+            fxL = (fxL * (1.0f - spec * 0.5f) + satL * (0.5f + spec * 0.5f)) * vortexMod * eventHorizonAtten;
+            fxR = (fxR * (1.0f - spec * 0.5f) + satR * (0.5f + spec * 0.5f)) * vortexMod * eventHorizonAtten;
         }
         else if (mode == 2)
         {
@@ -143,13 +160,6 @@ void BlessMiniAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
         {
             fxL = fastTanh (fxL * distDrive) * distNorm;
             fxR = fastTanh (fxR * distDrive) * distNorm;
-        }
-        else if (mode == 4 && spec > 0.02f)
-        {
-            phaserStateL += vidCut * (fxL - phaserStateL);
-            phaserStateR += vidCut * (fxR - phaserStateR);
-            fxL = phaserStateL * 1.15f;
-            fxR = phaserStateR * 1.15f;
         }
 
         float outL = fxL * dryMix, outR = fxR * dryMix;
@@ -190,7 +200,7 @@ void BlessMiniAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState();
     state.setProperty ("customWallText", customWallText, nullptr);
-    state.setProperty ("savedMediaPath", savedMediaPath, nullptr);
+    state.setProperty ("savedVideoPath", savedVideoPath, nullptr);
     state.setProperty ("uiThemeIndex", uiThemeIndex, nullptr);
     std::unique_ptr<juce::XmlElement> xml (state.createXml());
     copyXmlToBinary (*xml, destData);
@@ -204,7 +214,7 @@ void BlessMiniAudioProcessor::setStateInformation (const void* data, int sizeInB
         auto tree = juce::ValueTree::fromXml (*xml);
         apvts.replaceState (tree);
         customWallText = tree.getProperty ("customWallText", "BLESSOUT").toString();
-        savedMediaPath = tree.getProperty ("savedMediaPath", "").toString();
+        savedVideoPath = tree.getProperty ("savedVideoPath", "").toString();
         uiThemeIndex = (int) tree.getProperty ("uiThemeIndex", 0);
     }
 }
