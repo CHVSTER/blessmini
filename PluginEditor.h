@@ -4,6 +4,7 @@
 #include <vector>
 #include <array>
 #include <cmath>
+#include <memory>
 
 struct Vec3
 {
@@ -54,7 +55,7 @@ private:
     void buildCustomDrawnShape();
     void initSingularity();
     void initBulletWall (const juce::String& text);
-    void loadMediaFromSource (const juce::String& source);
+    void loadVideoFile (const juce::File& file);
     void rebuildCachedBackdrop (int w, int h);
 
     int currentTheme = 0;
@@ -72,11 +73,21 @@ private:
     int currentShapeIndex = 0;
     float prismRotY = 0.0f, prismRotX = 0.25f;
 
-    // Mode 2: Singularity (Warm++ Black Hole Saturation)
-    struct AccretionParticle { float angle, radius, speed, size, heat; };
-    std::vector<AccretionParticle> accretionDisk;
+    // Mode 2: Singularity (Detailed Gravitational Suction + Warmth)
+    struct VortexParticle
+    {
+        float angle;
+        float radius;
+        float baseSpeed;
+        float size;
+        float heat;
+        float trailLen;
+        int layer; // 0 = outer dust, 1 = mid plasma, 2 = inner photon stream
+    };
+    std::vector<VortexParticle> vortexParticles;
     int singularityPalette = 0;
     float singularitySpin = 0.0f;
+    float smoothLow = 0.0f, smoothHigh = 0.0f;
 
     // Mode 3: Sky Clash
     struct Rocket { float x, y, vx, vy, hue; int team; std::vector<juce::Point<float>> trail; };
@@ -113,11 +124,11 @@ private:
     int shotCooldown = 0;
     float wallResetTimer = 0.0f;
 
-    // Mode 5: Safe Media Deck (Image / Poster / YouTube Launcher)
-    juce::Image loadedMediaImage;
-    juce::String mediaStatusText { "Load Image (PNG/JPG/GIF) or paste YouTube / Video URL" };
+    // Mode 5: Clean Local Video Player (Lazy-initialized so FL Studio never fails loading)
+    std::unique_ptr<juce::VideoComponent> videoPlayer;
+    bool isVideoLoaded = false;
+    juce::String videoStatusText { "Click 'Load Video' to play your video file" };
     std::unique_ptr<juce::FileChooser> fileChooser;
-    int mediaAnimStyle = 0; // 0: Pulse Zoom, 1: Vinyl Spin, 2: Glitch Shake
 
     BlessMiniAudioProcessor& audioProcessor;
     MonochromeCalligraphyLookAndFeel monoLnf;
@@ -139,8 +150,7 @@ private:
     juce::TextButton turretControlBtn;
     juce::TextEditor wallTextEditor;
     juce::TextButton colorWhiteBtn, colorRedBtn, clearWallBtn;
-    juce::TextButton loadMediaBtn, openUrlBtn, mediaMotionBtn;
-    juce::TextEditor mediaUrlEditor;
+    juce::TextButton loadVideoBtn;
 
     using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
     std::unique_ptr<SliderAttachment> att1, att2, att3, att4;
