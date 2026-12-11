@@ -7,16 +7,16 @@ static juce::Font makeCalligraphy (float size, bool bold) { return juce::Font (j
 
 static UiThemePalette getPaletteForTheme (int idx)
 {
-    if (idx == 1) // 2. Pastel
+    if (idx == 1) // Pastel
         return { juce::Colour::fromRGB (46, 40, 54), juce::Colour::fromRGB (66, 56, 76), juce::Colour::fromRGB (34, 30, 42), juce::Colour::fromRGB (22, 19, 28),
                  juce::Colour::fromRGB (255, 196, 224), juce::Colour::fromRGB (182, 238, 224), juce::Colour::fromRGB (255, 244, 250), juce::Colour::fromRGB (214, 196, 220), juce::Colour::fromRGB (255, 196, 224) };
-    if (idx == 2) // 3. Neon
+    if (idx == 2) // Neon
         return { juce::Colour::fromRGB (14, 10, 26), juce::Colour::fromRGB (24, 16, 44), juce::Colour::fromRGB (10, 8, 20), juce::Colour::fromRGB (5, 4, 12),
                  juce::Colour::fromRGB (0, 255, 215), juce::Colour::fromRGB (255, 42, 165), juce::Colour::fromRGB (235, 255, 252), juce::Colour::fromRGB (165, 145, 225), juce::Colour::fromRGB (0, 255, 215) };
-    if (idx == 3) // 4. Cold
+    if (idx == 3) // Cold
         return { juce::Colour::fromRGB (18, 28, 42), juce::Colour::fromRGB (28, 44, 64), juce::Colour::fromRGB (14, 22, 34), juce::Colour::fromRGB (8, 13, 22),
                  juce::Colour::fromRGB (150, 220, 255), juce::Colour::fromRGB (105, 165, 235), juce::Colour::fromRGB (232, 246, 255), juce::Colour::fromRGB (155, 190, 220), juce::Colour::fromRGB (150, 220, 255) };
-    // 1. Monochrome
+    // Monochrome
     return { juce::Colour::fromRGB (28, 28, 32), juce::Colour::fromRGB (40, 40, 46), juce::Colour::fromRGB (14, 14, 17), juce::Colour::fromRGB (8, 8, 10),
              juce::Colours::white, juce::Colour::fromRGB (180, 180, 190), juce::Colour::fromRGB (242, 242, 246), juce::Colour::fromRGB (185, 185, 195), juce::Colours::white };
 }
@@ -100,11 +100,7 @@ BlessMiniAudioProcessorEditor::BlessMiniAudioProcessorEditor (BlessMiniAudioProc
     att3 = std::make_unique<SliderAttachment> (audioProcessor.apvts, "pitch",    knob3);
     att4 = std::make_unique<SliderAttachment> (audioProcessor.apvts, "modespec", knob4);
 
-    modeButton.onClick = [this]
-    {
-        int nextMode = (lastObservedMode + 1) % 5;
-        setAutomatableInt (audioProcessor.apvts, "mode", nextMode);
-    };
+    modeButton.onClick = [this] { setAutomatableInt (audioProcessor.apvts, "mode", (lastObservedMode + 1) % 5); };
     addAndMakeVisible (modeButton);
 
     themeButton.onClick = [this] { applyTheme ((currentTheme + 1) % 4); };
@@ -150,42 +146,36 @@ BlessMiniAudioProcessorEditor::BlessMiniAudioProcessorEditor (BlessMiniAudioProc
     colorRedBtn.setButtonText ("Red");     colorRedBtn.onClick   = [this] { setAutomatableInt (audioProcessor.apvts, "submode", 1); }; addChildComponent (colorRedBtn);
     clearWallBtn.setButtonText ("Reset 15s"); clearWallBtn.onClick = [this] { initBulletWall (wallTextEditor.getText()); debris.clear(); tracers.clear(); wallResetTimer = 0.0f; }; addChildComponent (clearWallBtn);
 
-    // Mode 5 (Video Deck) controls
-    addChildComponent (videoPlayer);
-    loadVideoBtn.setButtonText ("Load MP4");
-    loadVideoBtn.onClick = [this]
+    // Mode 5 (Media Deck) controls
+    loadMediaBtn.setButtonText ("Load Cover");
+    loadMediaBtn.onClick = [this]
     {
-        fileChooser = std::make_unique<juce::FileChooser> ("Select Video File (MP4 / MOV)", juce::File {}, "*.mp4;*.mov;*.avi;*.wmv;*.mkv");
+        fileChooser = std::make_unique<juce::FileChooser> ("Select Image / Cover (PNG, JPG, GIF)", juce::File {}, "*.png;*.jpg;*.jpeg;*.gif;*.bmp");
         fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this] (const juce::FileChooser& fc)
         {
             auto file = fc.getResult();
             if (file.existsAsFile())
-                loadVideoFromSource (file.getFullPathName());
+                loadMediaFromSource (file.getFullPathName());
         });
     };
-    addChildComponent (loadVideoBtn);
+    addChildComponent (loadMediaBtn);
 
-    videoUrlEditor.setTextToShowWhenEmpty ("Paste YouTube / MP4 link...", juce::Colours::grey);
-    videoUrlEditor.setFont (juce::Font (juce::FontOptions (12.0f, juce::Font::plain)));
-    addChildComponent (videoUrlEditor);
+    mediaUrlEditor.setTextToShowWhenEmpty ("Paste YouTube / Media link...", juce::Colours::grey);
+    mediaUrlEditor.setFont (juce::Font (juce::FontOptions (12.0f, juce::Font::plain)));
+    addChildComponent (mediaUrlEditor);
 
-    loadUrlBtn.setButtonText ("Open URL");
-    loadUrlBtn.onClick = [this]
+    openUrlBtn.setButtonText ("Open Link");
+    openUrlBtn.onClick = [this]
     {
-        auto urlStr = videoUrlEditor.getText().trim();
+        auto urlStr = mediaUrlEditor.getText().trim();
         if (urlStr.isNotEmpty())
-            loadVideoFromSource (urlStr);
+            loadMediaFromSource (urlStr);
     };
-    addChildComponent (loadUrlBtn);
+    addChildComponent (openUrlBtn);
 
-    muteVideoBtn.setButtonText ("Audio: Off");
-    muteVideoBtn.onClick = [this]
-    {
-        bool newMute = videoPlayer.getAudioVolume() > 0.01f;
-        videoPlayer.setAudioVolume (newMute ? 0.0f : 1.0f);
-        muteVideoBtn.setButtonText (newMute ? "Audio: Off" : "Audio: On");
-    };
-    addChildComponent (muteVideoBtn);
+    mediaMotionBtn.setButtonText ("FX: Pulse");
+    mediaMotionBtn.onClick = [this] { setAutomatableInt (audioProcessor.apvts, "submode", (mediaAnimStyle + 1) % 3); };
+    addChildComponent (mediaMotionBtn);
 
     applyTheme (audioProcessor.uiThemeIndex);
     initGlassShape (0);
@@ -194,59 +184,38 @@ BlessMiniAudioProcessorEditor::BlessMiniAudioProcessorEditor (BlessMiniAudioProc
 
     int initialMode = (int) audioProcessor.apvts.getRawParameterValue ("mode")->load();
     syncModeUI (initialMode, true);
-    if (audioProcessor.savedVideoPath.isNotEmpty())
+    if (audioProcessor.savedMediaPath.isNotEmpty())
     {
-        videoUrlEditor.setText (audioProcessor.savedVideoPath, juce::dontSendNotification);
-        loadVideoFromSource (audioProcessor.savedVideoPath);
+        mediaUrlEditor.setText (audioProcessor.savedMediaPath, juce::dontSendNotification);
+        loadMediaFromSource (audioProcessor.savedMediaPath);
     }
 
     setSize (520, 580);
     startTimerHz (45);
 }
 
-BlessMiniAudioProcessorEditor::~BlessMiniAudioProcessorEditor()
-{
-    videoPlayer.closeVideo();
-    setLookAndFeel (nullptr);
-}
+BlessMiniAudioProcessorEditor::~BlessMiniAudioProcessorEditor() { setLookAndFeel (nullptr); }
 
-void BlessMiniAudioProcessorEditor::loadVideoFromSource (const juce::String& source)
+void BlessMiniAudioProcessorEditor::loadMediaFromSource (const juce::String& source)
 {
-    audioProcessor.savedVideoPath = source;
-    videoPlayer.closeVideo();
-    isVideoLoaded = false;
-
+    audioProcessor.savedMediaPath = source;
     juce::File f (source);
     if (f.existsAsFile())
     {
-        auto res = videoPlayer.load (f);
-        if (res.wasOk())
+        auto img = juce::ImageFileFormat::loadFrom (f);
+        if (img.isValid())
         {
-            isVideoLoaded = true;
-            videoPlayer.setAudioVolume (0.0f);
-            videoPlayer.play();
-            videoStatusText = f.getFileName();
+            loadedMediaImage = img;
+            mediaStatusText = f.getFileName();
         }
-        else videoStatusText = "Error: " + res.getErrorMessage();
+        else mediaStatusText = "Unsupported file (use PNG/JPG/GIF)";
     }
     else if (source.startsWithIgnoreCase ("http"))
     {
-        juce::URL url (source);
-        auto res = videoPlayer.load (url);
-        if (res.wasOk())
-        {
-            isVideoLoaded = true;
-            videoPlayer.setAudioVolume (0.0f);
-            videoPlayer.play();
-            videoStatusText = "Streaming URL";
-        }
-        else
-        {
-            videoStatusText = "YouTube/Stream blocked by OS codec - opening browser & use MP4";
-            url.launchInDefaultBrowser();
-        }
+        juce::URL (source).launchInDefaultBrowser();
+        mediaStatusText = "Opened in browser: " + source;
     }
-    resized();
+    repaint();
 }
 
 void BlessMiniAudioProcessorEditor::applyTheme (int themeIdx)
@@ -262,11 +231,11 @@ void BlessMiniAudioProcessorEditor::applyTheme (int themeIdx)
 
     for (auto* l : { &label1, &label2, &label3, &label4 }) l->setColour (juce::Label::textColourId, theme.textPrimary);
     for (auto* vl : { &valLabel1, &valLabel2, &valLabel3, &valLabel4 }) vl->setColour (juce::Label::textColourId, theme.textSecondary);
-    for (auto* b : { &modeButton, &themeButton, &miniButton, &shapeSelectBtn, &clearDrawBtn, &singularityColorBtn, &turretControlBtn, &colorWhiteBtn, &clearWallBtn, &loadVideoBtn, &loadUrlBtn, &muteVideoBtn })
+    for (auto* b : { &modeButton, &themeButton, &miniButton, &shapeSelectBtn, &clearDrawBtn, &singularityColorBtn, &turretControlBtn, &colorWhiteBtn, &clearWallBtn, &loadMediaBtn, &openUrlBtn, &mediaMotionBtn })
         b->setColour (juce::TextButton::textColourOffId, theme.textPrimary);
     colorRedBtn.setColour (juce::TextButton::textColourOffId, juce::Colour::fromRGB (255, 110, 110));
 
-    for (auto* ed : { &wallTextEditor, &videoUrlEditor })
+    for (auto* ed : { &wallTextEditor, &mediaUrlEditor })
     {
         ed->setColour (juce::TextEditor::backgroundColourId, theme.bgBotRight);
         ed->setColour (juce::TextEditor::textColourId, theme.textPrimary);
@@ -332,7 +301,6 @@ void BlessMiniAudioProcessorEditor::initSingularity()
         p.speed  = (0.045f + (1.0f - normR) * 0.085f) * (0.85f + rng.nextFloat() * 0.3f);
         p.size   = 1.6f + (1.0f - normR) * 2.8f;
         p.heat   = 1.0f - normR;
-        p.tilt   = (rng.nextFloat() - 0.5f) * 0.14f;
         accretionDisk.push_back (p);
     }
 }
@@ -510,7 +478,7 @@ void BlessMiniAudioProcessorEditor::syncModeUI (int newMode, bool resetParticles
 {
     lastObservedMode = newMode;
     modeTransitionAnim = 0.0f;
-    const char* titles[5] = { "I. Glass Prism", "II. Singularity", "III. Sky Clash", "IV. Uzi Wall", "V. Video Deck" };
+    const char* titles[5] = { "I. Glass Prism", "II. Singularity", "III. Sky Clash", "IV. Uzi Wall", "V. Media Deck" };
     modeButton.setButtonText (titles[newMode]);
     label1.setText ("Volume", juce::dontSendNotification); label2.setText ("Space", juce::dontSendNotification); label3.setText ("Pitch", juce::dontSendNotification);
 
@@ -518,7 +486,7 @@ void BlessMiniAudioProcessorEditor::syncModeUI (int newMode, bool resetParticles
     else if (newMode == 1) { label4.setText ("Drive++",   juce::dontSendNotification); }
     else if (newMode == 2) { label4.setText ("Time/Fade", juce::dontSendNotification); if (resetParticles) { rockets.clear(); smokePuffs.clear(); sparks.clear(); shockwaves.clear(); } }
     else if (newMode == 3) { label4.setText ("Distort",   juce::dontSendNotification); if (resetParticles) { initBulletWall (wallTextEditor.getText()); debris.clear(); tracers.clear(); wallResetTimer = 0.0f; } }
-    else                   { label4.setText ("Speed/FX",  juce::dontSendNotification); }
+    else                   { label4.setText ("Filter/FX", juce::dontSendNotification); }
     resized();
 }
 
@@ -534,10 +502,9 @@ void BlessMiniAudioProcessorEditor::resized()
     wallTextEditor.setVisible (showWall); colorWhiteBtn.setVisible (showWall);
     colorRedBtn.setVisible (showWall); clearWallBtn.setVisible (showWall);
 
-    bool showVidControls = (! isMiniMode && lastObservedMode == 4);
-    loadVideoBtn.setVisible (showVidControls); videoUrlEditor.setVisible (showVidControls);
-    loadUrlBtn.setVisible (showVidControls); muteVideoBtn.setVisible (showVidControls);
-    videoPlayer.setVisible (lastObservedMode == 4 && isVideoLoaded);
+    bool showMediaControls = (! isMiniMode && lastObservedMode == 4);
+    loadMediaBtn.setVisible (showMediaControls); mediaUrlEditor.setVisible (showMediaControls);
+    openUrlBtn.setVisible (showMediaControls); mediaMotionBtn.setVisible (showMediaControls);
 
     if (isMiniMode)
     {
@@ -545,8 +512,6 @@ void BlessMiniAudioProcessorEditor::resized()
         label1.setVisible (false); label2.setVisible (false); label3.setVisible (false); label4.setVisible (false);
         valLabel1.setVisible (false); valLabel2.setVisible (false); valLabel3.setVisible (false); valLabel4.setVisible (false);
         modeButton.setVisible (false); themeButton.setVisible (false); miniButton.setBounds (area.getWidth() - 52, 10, 42, 22);
-        if (lastObservedMode == 4 && isVideoLoaded)
-            videoPlayer.setBounds (getLocalBounds().reduced (6));
         return;
     }
 
@@ -578,16 +543,13 @@ void BlessMiniAudioProcessorEditor::resized()
     }
     else if (lastObservedMode == 4)
     {
-        loadVideoBtn.setBounds (subRow.removeFromLeft (84)); subRow.removeFromLeft (6);
-        videoUrlEditor.setBounds (subRow.removeFromLeft (220)); subRow.removeFromLeft (6);
-        loadUrlBtn.setBounds (subRow.removeFromLeft (82)); subRow.removeFromLeft (6);
-        muteVideoBtn.setBounds (subRow);
+        loadMediaBtn.setBounds (subRow.removeFromLeft (88)); subRow.removeFromLeft (6);
+        mediaUrlEditor.setBounds (subRow.removeFromLeft (214)); subRow.removeFromLeft (6);
+        openUrlBtn.setBounds (subRow.removeFromLeft (82)); subRow.removeFromLeft (6);
+        mediaMotionBtn.setBounds (subRow);
     }
 
     auto bottomDeck = area.removeFromBottom (114).reduced (16, 8);
-    if (lastObservedMode == 4 && isVideoLoaded)
-        videoPlayer.setBounds (area.reduced (14, 10));
-
     int colW = bottomDeck.getWidth() / 4;
     auto layoutCol = [&] (juce::Slider& s, juce::Label& l, juce::Label& vl) { auto col = bottomDeck.removeFromLeft (colW).reduced (4, 0); l.setBounds (col.removeFromBottom (16)); vl.setBounds (col.removeFromBottom (14)); s.setBounds (col); };
     layoutCol (knob1, label1, valLabel1); layoutCol (knob2, label2, valLabel2); layoutCol (knob3, label3, valLabel3); layoutCol (knob4, label4, valLabel4);
@@ -610,7 +572,6 @@ void BlessMiniAudioProcessorEditor::rebuildCachedBackdrop (int w, int h)
 
 void BlessMiniAudioProcessorEditor::timerCallback()
 {
-    // Sync with host automation for Mode & Sub-Mode
     int hostMode = (int) audioProcessor.apvts.getRawParameterValue ("mode")->load (std::memory_order_relaxed);
     if (hostMode != lastObservedMode)
         syncModeUI (hostMode, true);
@@ -637,6 +598,12 @@ void BlessMiniAudioProcessorEditor::timerCallback()
             wallColorMode = hostSub % 2;
             colorWhiteBtn.setToggleState (wallColorMode == 0, juce::dontSendNotification);
             colorRedBtn.setToggleState (wallColorMode == 1, juce::dontSendNotification);
+        }
+        else if (lastObservedMode == 4)
+        {
+            mediaAnimStyle = hostSub % 3;
+            const char* mNames[3] = { "FX: Pulse", "FX: Spin", "FX: Glitch" };
+            mediaMotionBtn.setButtonText (mNames[mediaAnimStyle]);
         }
         resized();
     }
@@ -811,16 +778,6 @@ void BlessMiniAudioProcessorEditor::timerCallback()
         for (auto it = tracers.begin(); it != tracers.end();) { it->life -= 0.30f; if (it->life <= 0.0f) it = tracers.erase (it); else ++it; }
         for (auto it = debris.begin(); it != debris.end();) { it->x += it->vx; it->y += it->vy; it->vy += (it->kind == 2) ? 0.11f : 0.32f; it->rot += it->vrot; it->life -= (it->kind == 2) ? 0.075f : 0.034f; if (it->life <= 0.0f) it = debris.erase (it); else ++it; }
     }
-    else if (lastObservedMode == 4 && isVideoLoaded)
-    {
-        double spd = 0.4 + modeSpec * 1.6;
-        videoPlayer.setPlaySpeed (spd);
-        if (! videoPlayer.isPlaying() && videoPlayer.getVideoDuration() > 0.1)
-        {
-            videoPlayer.setPlayPosition (0.0);
-            videoPlayer.play();
-        }
-    }
 
     prevLow = low; prevHigh = high; repaint();
 }
@@ -901,7 +858,6 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
     }
     else if (lastObservedMode == 1)
     {
-        // II. Singularity (Black Hole Saturation with Accretion Disk & Relativistic Jet)
         juce::Colour coreGlow = (singularityPalette == 0) ? juce::Colour::fromRGB (255, 165, 45)
                               : (singularityPalette == 2 ? juce::Colour::fromRGB (255, 38, 78) : theme.accentPrimary);
         juce::Colour outerGlow = (singularityPalette == 0) ? juce::Colour::fromRGB (255, 72, 18)
@@ -910,7 +866,6 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
         float bhR = (38.0f + low * 16.0f) * scale;
         float haloR = bhR * (2.6f + modeSpec * 1.5f + high * 0.6f);
 
-        // Relativistic vertical jet on high saturation (> 65%)
         if (modeSpec > 0.65f)
         {
             float jetStrength = (modeSpec - 0.65f) / 0.35f;
@@ -920,12 +875,10 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
             g.setGradientFill (jetGrad); g.fillEllipse (cx - jetW * 0.5f, cy - jetH, jetW, jetH * 2.0f);
         }
 
-        // Gravitational lensing outer halo
         juce::ColourGradient lens (coreGlow.withAlpha ((0.38f + modeSpec * 0.42f) * ease), cx, cy, juce::Colours::transparentBlack, cx + haloR, cy + haloR, true);
         lens.addColour (0.45, outerGlow.withAlpha ((0.28f + modeSpec * 0.30f) * ease));
         g.setGradientFill (lens); g.fillEllipse (cx - haloR, cy - haloR, haloR * 2.0f, haloR * 2.0f);
 
-        // Back half of accretion disk
         float tiltAngle = -0.24f + std::sin (singularitySpin * 0.3f) * 0.06f;
         {
             juce::Graphics::ScopedSaveState diskState (g);
@@ -943,13 +896,11 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
             }
         }
 
-        // Event horizon black core + photon ring
         g.setColour (juce::Colours::black);
         g.fillEllipse (cx - bhR, cy - bhR, bhR * 2.0f, bhR * 2.0f);
         g.setColour (coreGlow.interpolatedWith (juce::Colours::white, 0.45f).withAlpha ((0.75f + high * 0.25f) * ease));
         g.drawEllipse (cx - bhR, cy - bhR, bhR * 2.0f, bhR * 2.0f, 2.0f + modeSpec * 1.4f);
 
-        // Front half of accretion disk
         {
             juce::Graphics::ScopedSaveState diskState (g);
             g.addTransform (juce::AffineTransform::rotation (tiltAngle, cx, cy));
@@ -1048,18 +999,42 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
     }
     else if (lastObservedMode == 4)
     {
-        auto vidBox = juce::Rectangle<float> (14.0f, topH + 10.0f, w - 28.0f, visH - 20.0f);
+        auto vidBox = juce::Rectangle<float> (16.0f, topH + 10.0f, w - 32.0f, visH - 20.0f);
         g.setColour (theme.bgBotRight.withAlpha (0.85f));
-        g.fillRoundedRectangle (vidBox, 8.0f);
-        g.setColour (theme.borderGlow.withAlpha (0.45f + low * 0.45f));
-        g.drawRoundedRectangle (vidBox, 8.0f, 1.5f + low * 1.8f);
+        g.fillRoundedRectangle (vidBox, 10.0f);
 
-        if (! isVideoLoaded)
+        if (loadedMediaImage.isValid())
         {
-            g.setFont (makeCalligraphy (15.0f, false));
-            g.setColour (theme.textSecondary);
-            g.drawText (videoStatusText, vidBox.toNearestInt().reduced (16), juce::Justification::centred);
+            juce::Graphics::ScopedSaveState clipState (g);
+            juce::Path clipPath; clipPath.addRoundedRectangle (vidBox.reduced (2.0f), 8.0f);
+            g.reduceClipRegion (clipPath);
+
+            float imgZoom = 1.0f + low * 0.14f;
+            float rotAngle = (mediaAnimStyle == 1) ? phase * 0.45f : ((mediaAnimStyle == 2) ? std::sin (phase * 25.0f) * high * 0.08f : 0.0f);
+            float offX = (mediaAnimStyle == 2) ? std::cos (phase * 31.0f) * high * 10.0f : 0.0f;
+
+            g.addTransform (juce::AffineTransform::rotation (rotAngle, cx, cy).scaled (imgZoom, imgZoom, cx, cy).translated (offX, 0.0f));
+            g.drawImageWithin (loadedMediaImage, (int) vidBox.getX(), (int) vidBox.getY(), (int) vidBox.getWidth(), (int) vidBox.getHeight(), juce::RectanglePlacement::centred);
+
+            // Audio-reactive spectrum bars overlay at bottom of media
+            g.setColour (theme.accentPrimary.withAlpha (0.72f));
+            for (int b = 0; b < 24; ++b)
+            {
+                float s = std::abs (audioProcessor.waveform[(b * 10) % BlessMiniAudioProcessor::scopeSize].load (std::memory_order_relaxed));
+                float bh = juce::jlimit (3.0f, 44.0f, s * 65.0f * (0.6f + vol * 0.6f));
+                float bx = vidBox.getX() + 14.0f + b * ((vidBox.getWidth() - 28.0f) / 24.0f);
+                g.fillRoundedRectangle (bx, vidBox.getBottom() - bh - 6.0f, 5.0f, bh, 2.0f);
+            }
         }
+        else
+        {
+            g.setFont (makeCalligraphy (14.5f, false));
+            g.setColour (theme.textSecondary);
+            g.drawText (mediaStatusText, vidBox.toNearestInt().reduced (16), juce::Justification::centred);
+        }
+
+        g.setColour (theme.borderGlow.withAlpha (0.45f + low * 0.50f));
+        g.drawRoundedRectangle (vidBox, 10.0f, 1.5f + low * 2.2f);
     }
 
     if (! isMiniMode)
@@ -1078,7 +1053,6 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
         for (int i = 0; i < 32; ++i) { float s = audioProcessor.waveform[(i * 8) % BlessMiniAudioProcessor::scopeSize].load (std::memory_order_relaxed), px = 248.0f + ((float) i / 31.0f) * 82.0f, py = 26.0f + juce::jlimit (-12.0f, 12.0f, s * 22.0f); if (i == 0) scope.startNewSubPath (px, py); else scope.lineTo (px, py); }
         g.setColour (theme.accentPrimary.withAlpha (0.86f)); g.strokePath (scope, juce::PathStrokeType (1.3f));
 
-        // Dynamic Warm++ logo in Mode 1
         juce::String titleText = "blessmini";
         if (lastObservedMode == 1)
         {
@@ -1092,16 +1066,4 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
     g.setColour (theme.borderGlow.withAlpha (0.78f)); g.drawRect (getLocalBounds().toFloat().reduced (0.5f), 1.8f);
     float ro = 6.5f, rv[4][2] = { { ro, ro }, { w - ro, ro }, { ro, h - ro }, { w - ro, h - ro } };
     g.setColour (theme.accentPrimary); for (auto& pt : rv) g.fillEllipse (pt[0] - 2.0f, pt[1] - 2.0f, 4.0f, 4.0f);
-}
-
-void BlessMiniAudioProcessorEditor::paintOverChildren (juce::Graphics& g)
-{
-    if (lastObservedMode == 4 && isVideoLoaded && ! isMiniMode)
-    {
-        float vol = (float) knob1.getValue();
-        float low = juce::jlimit (0.0f, 1.5f, audioProcessor.lowEnergy.load() * 3.8f * (0.85f + vol * 0.55f));
-        auto vidBox = juce::Rectangle<float> (14.0f, 94.0f, (float) getWidth() - 28.0f, (float) getHeight() - 84.0f - 114.0f - 20.0f);
-        g.setColour (theme.accentPrimary.withAlpha (low * 0.55f));
-        g.drawRoundedRectangle (vidBox, 6.0f, 1.5f + low * 2.5f);
-    }
 }
