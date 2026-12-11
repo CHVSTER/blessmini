@@ -10,14 +10,18 @@ static inline float fastTanh (float x) noexcept
     return x * (27.0f + x2) / (27.0f + 9.0f * x2);
 }
 
+static inline float nextWhiteNoise (uint32_t& seed) noexcept
+{
+    seed = seed * 1664525u + 1013904223u;
+    return ((float) (seed >> 9) / 4194304.0f) - 1.0f;
+}
+
 juce::AudioProcessorValueTreeState::ParameterLayout BlessMiniAudioProcessor::createParameterLayout()
 {
     std::vector<std::unique_ptr<juce::RangedAudioParameter>> params;
-    params.push_back (std::make_unique<juce::AudioParameterFloat>  (juce::ParameterID { "volume",   1 }, "Volume",      juce::NormalisableRange<float> (0.0f, 2.0f, 0.01f),   1.0f));
-    params.push_back (std::make_unique<juce::AudioParameterFloat>  (juce::ParameterID { "space",    1 }, "Space",       juce::NormalisableRange<float> (0.0f, 1.0f, 0.01f),   0.25f));
-    params.push_back (std::make_unique<juce::AudioParameterFloat>  (juce::ParameterID { "pitch",    1 }, "Pitch",       juce::NormalisableRange<float> (-12.0f, 12.0f, 0.5f), 0.0f));
-    params.push_back (std::make_unique<juce::AudioParameterFloat>  (juce::ParameterID { "modespec", 1 }, "Mode FX",     juce::NormalisableRange<float> (0.0f, 1.0f, 0.01f),   0.45f));
-    params.push_back (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "mode",     1 }, "Active Mode", juce::StringArray { "I. Glass Prism", "II. Singularity", "III. Sky Clash", "IV. Uzi Wall", "V. Media Deck" }, 0));
+    params.push_back (std::make_unique<juce::AudioParameterFloat>  (juce::ParameterID { "volume",   1 }, "Output",      juce::NormalisableRange<float> (0.0f, 2.0f, 0.01f), 1.0f));
+    params.push_back (std::make_unique<juce::AudioParameterFloat>  (juce::ParameterID { "modespec", 1 }, "Mode FX",     juce::NormalisableRange<float> (0.0f, 1.0f, 0.01f), 0.45f));
+    params.push_back (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "mode",     1 }, "Active Mode", juce::StringArray { "I. Glass Prism", "II. Singularity", "III. Pocket Phone", "IV. Uzi Wall", "V. Video Deck" }, 0));
     params.push_back (std::make_unique<juce::AudioParameterInt>    (juce::ParameterID { "submode",  1 }, "Sub-Mode",    0, 5, 0));
     return { params.begin(), params.end() };
 }
@@ -36,12 +40,15 @@ void BlessMiniAudioProcessor::prepareToPlay (double sampleRate, int)
 {
     currentSampleRate = sampleRate > 0.0 ? sampleRate : 44100.0;
     lpState = envLow = envHigh = 0.0f;
-    warmLpL = warmLpR = 0.0f;
-    phaserStateL = phaserStateR = 0.0f;
-    pitchWritePos = 0; pitchPhase = 0.0f; pullLfoPhase = 0.0f;
+    softSatLpL = softSatLpR = 0.0f;
+    phoneLpL = phoneLpR = 0.0f;
+    phoneHpL = phoneHpR = 0.0f;
+    modPhase = 0.0f;
+    modWritePos = 0;
     for (auto& c : combL) c.fill (0.0f);
     for (auto& c : combR) c.fill (0.0f);
-    pitchBufL.fill (0.0f); pitchBufR.fill (0.0f);
+    modBufL.fill (0.0f);
+    modBufR.fill (0.0f);
 }
 
 void BlessMiniAudioProcessor::releaseResources() {}
@@ -53,47 +60,30 @@ void BlessMiniAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
     const int numSamples  = buffer.getNumSamples();
     if (numChannels == 0 || numSamples == 0) return;
 
-    const int   mode      = static_cast<int> (apvts.getRawParameterValue ("mode")->load (std::memory_order_relaxed));
-    const float vol       = apvts.getRawParameterValue ("volume")->load (std::memory_order_relaxed);
-    const float baseRev   = apvts.getRawParameterValue ("space")->load (std::memory_order_relaxed);
-    const float pitchSemi = apvts.getRawParameterValue ("pitch")->load (std::memory_order_relaxed);
-    const float spec      = apvts.getRawParameterValue ("modespec")->load (std::memory_order_relaxed);
-    const float timePulse = collisionTimePulse.load (std::memory_order_relaxed);
+    const int   mode    = static_cast<int> (apvts.getRawParameterValue ("mode")->load (std::memory_order_relaxed));
+    const int   subMode = static_cast<int> (apvts.getRawParameterValue ("submode")->load (std::memory_order_relaxed));
+    const float vol     = apvts.getRawParameterValue ("volume")->load (std::memory_order_relaxed);
+    const float spec    = apvts.getRawParameterValue ("modespec")->load (std::memory_order_relaxed);
 
     const float dt = 1.0f / static_cast<float> (currentSampleRate);
     const float alphaLow = dt / (0.00106f + dt);
 
-    // Mode 1 (Singularity): Black hole gravitational pitch pull down
-    float effectivePitch = pitchSemi;
-    if (mode == 1 && spec > 0.01f)
-        effectivePitch -= spec * spec * 2.2f;
-    else if (mode == 2 && timePulse > 0.01f)
-        effectivePitch -= timePulse * spec * 10.0f;
+    // Mode 0 (Glass Prism): Crystalline Reverb controlled by Mode FX
+    const float prismRev = (mode == 0) ? (0.12f + spec * 0.85f) : ((mode == 2 && subMode == 3) ? (0.18f + spec * 0.42f) : 0.0f);
+    const bool  hasReverb = prismRev > 0.001f;
 
-    const bool  hasPitch   = std::abs (effectivePitch) > 0.05f;
-    const float pitchRatio = hasPitch ? std::pow (2.0f, effectivePitch / 12.0f) : 1.0f;
-    const float lfoStep    = (1.0f - pitchRatio) * (static_cast<float> (currentSampleRate) / 1024.0f) * dt;
-    const float effectiveRev = (mode == 0) ? juce::jlimit (0.0f, 1.0f, baseRev * 0.35f + spec * 0.85f) : baseRev;
-    const bool  hasReverb  = effectiveRev > 0.001f;
+    // Mode 1 (Singularity): Soft Warm Saturation + Gentle Gravitational Pull
+    const float softDrive = 1.0f + spec * 3.8f;
+    const float softNorm  = (mode == 1 && spec > 0.01f) ? (1.0f / fastTanh (softDrive)) : 1.0f;
+    const float softWarmLp = juce::jlimit (0.14f, 0.96f, 0.94f - spec * 0.65f);
 
-    // Mode 1 (Singularity): Warm analog suction (warmth + low-end velvet + vacuum compression)
-    const float warmDrive  = 1.0f + spec * 5.2f;
-    const float warmNorm   = (mode == 1 && spec > 0.01f) ? (1.0f / fastTanh (warmDrive)) : 1.0f;
-    const float warmCutoff = juce::jlimit (0.06f, 0.96f, 0.92f - spec * 0.78f);
-    const float pullStep   = (1.2f + spec * 3.5f) * dt;
-
-    // Mode 2 (Sky Clash): Time fade
-    const float fadeGain = (mode == 2) ? (1.0f - juce::jlimit (0.0f, 0.88f, timePulse * spec * 0.85f)) : 1.0f;
-
-    // Mode 3 (Uzi Wall): Hard distortion
+    // Mode 3 (Uzi Wall): Hard Distortion
     const float distDrive = 1.0f + spec * 18.0f;
     const float distNorm  = (mode == 3 && spec > 0.01f) ? (1.0f / fastTanh (distDrive)) : 1.0f;
 
     const int combDelaysL[4] = { 1117, 1357, 1613, 1931 };
     const int combDelaysR[4] = { 1181, 1423, 1697, 1999 };
-    const float feedback = 0.42f + effectiveRev * 0.44f;
-    const float dryMix = (1.0f - effectiveRev * 0.45f) * vol;
-    const float wetMix = effectiveRev * vol * 0.25f;
+    const float feedback = 0.44f + prismRev * 0.44f;
 
     float* chL = buffer.getWritePointer (0);
     float* chR = numChannels > 1 ? buffer.getWritePointer (1) : chL;
@@ -110,51 +100,106 @@ void BlessMiniAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
         if (envLow  > maxLow)  maxLow  = envLow;
         if (envHigh > maxHigh) maxHigh = envHigh;
 
-        pitchBufL[pitchWritePos] = inL;
-        pitchBufR[pitchWritePos] = inR;
         float fxL = inL, fxR = inR;
 
-        if (hasPitch)
+        if (mode == 1 && spec > 0.005f)
         {
-            float p1 = pitchPhase, p2 = pitchPhase + 0.5f;
-            if (p2 >= 1.0f) p2 -= 1.0f;
-            float w1 = 1.0f - std::abs (2.0f * p1 - 1.0f);
-            float w2 = 1.0f - std::abs (2.0f * p2 - 1.0f);
-            int idx1 = (pitchWritePos - static_cast<int> (p1 * 1024.0f) + pitchBufSize) & (pitchBufSize - 1);
-            int idx2 = (pitchWritePos - static_cast<int> (p2 * 1024.0f) + pitchBufSize) & (pitchBufSize - 1);
-            fxL = pitchBufL[idx1] * w1 + pitchBufL[idx2] * w2;
-            fxR = pitchBufR[idx1] * w1 + pitchBufR[idx2] * w2;
-            pitchPhase += lfoStep;
-            if (pitchPhase >= 1.0f) pitchPhase -= 1.0f;
-            else if (pitchPhase < 0.0f) pitchPhase += 1.0f;
-        }
-        pitchWritePos = (pitchWritePos + 1) & (pitchBufSize - 1);
-
-        if (mode == 1 && spec > 0.01f)
-        {
-            // Gravitational suction: pulls stereo image inward + warm velvet filter + tube saturation
-            pullLfoPhase += pullStep;
-            if (pullLfoPhase >= 1.0f) pullLfoPhase -= 1.0f;
-            float vortexMod = 1.0f - spec * 0.14f * (0.5f + 0.5f * std::sin (pullLfoPhase * 6.28318f));
-
+            // Soft Saturation + Velvet Silk Roll-off + Subtle Center Pull
             float mid  = 0.5f * (fxL + fxR);
-            float side = 0.5f * (fxL - fxR) * (1.0f - spec * 0.55f); // Sucks stereo field into center singularity
-            float mL = mid + side, mR = mid - side;
+            float side = 0.5f * (fxL - fxR) * (1.0f - spec * 0.30f);
+            float sL = mid + side, sR = mid - side;
 
-            warmLpL += warmCutoff * (mL - warmLpL);
-            warmLpR += warmCutoff * (mR - warmLpR);
+            softSatLpL += softWarmLp * (sL - softSatLpL);
+            softSatLpR += softWarmLp * (sR - softSatLpR);
 
-            float satL = fastTanh ((warmLpL + 0.16f * spec * warmLpL * warmLpL) * warmDrive) * warmNorm;
-            float satR = fastTanh ((warmLpR + 0.16f * spec * warmLpR * warmLpR) * warmDrive) * warmNorm;
+            // Soft tube-style even-harmonic saturation
+            float satL = fastTanh ((softSatLpL + 0.14f * spec * softSatLpL * softSatLpL) * softDrive) * softNorm;
+            float satR = fastTanh ((softSatLpR + 0.14f * spec * softSatLpR * softSatLpR) * softDrive) * softNorm;
 
-            // Gentle suction ducking at extreme singularity pull
-            float eventHorizonAtten = 1.0f - (spec * spec * 0.28f);
-            fxL = (fxL * (1.0f - spec * 0.5f) + satL * (0.5f + spec * 0.5f)) * vortexMod * eventHorizonAtten;
-            fxR = (fxR * (1.0f - spec * 0.5f) + satR * (0.5f + spec * 0.5f)) * vortexMod * eventHorizonAtten;
+            fxL = fxL * (1.0f - spec * 0.65f) + satL * (0.35f + spec * 0.65f);
+            fxR = fxR * (1.0f - spec * 0.65f) + satR * (0.35f + spec * 0.65f);
         }
         else if (mode == 2)
         {
-            fxL *= fadeGain; fxR *= fadeGain;
+            // Pocket Phone 6 Environmental FX
+            int phoneFx = subMode % 6;
+            float amt = 0.25f + spec * 0.75f;
+            float wn = nextWhiteNoise (noiseSeed);
+
+            if (phoneFx == 0)
+            {
+                // 1. Walkie-Talkie (Bandpass 450Hz-2.8kHz + squelch grit + radio compression)
+                phoneHpL += 0.07f * (fxL - phoneHpL);
+                phoneHpR += 0.07f * (fxR - phoneHpR);
+                float bpL = fxL - phoneHpL, bpR = fxR - phoneHpR;
+                phoneLpL += 0.28f * (bpL - phoneLpL);
+                phoneLpR += 0.28f * (bpR - phoneLpR);
+                float grit = wn * 0.012f * amt;
+                float radL = fastTanh ((phoneLpL + grit) * (2.5f + amt * 4.5f)) * 0.75f;
+                float radR = fastTanh ((phoneLpR + grit) * (2.5f + amt * 4.5f)) * 0.75f;
+                fxL = fxL * (1.0f - amt) + radL * amt;
+                fxR = fxR * (1.0f - amt) + radR * amt;
+            }
+            else if (phoneFx == 1)
+            {
+                // 2. Underwater (Deep submerged LPF + liquid chorus modulation)
+                modBufL[modWritePos] = fxL;
+                modBufR[modWritePos] = fxR;
+                modPhase += (0.85f + amt * 1.6f) * dt;
+                if (modPhase >= 1.0f) modPhase -= 1.0f;
+                float dOff = 180.0f + std::sin (modPhase * 6.28318f) * (75.0f * amt);
+                int rIdx = (modWritePos - (int) dOff + modBufSize) & (modBufSize - 1);
+                float subL = 0.5f * (fxL + modBufL[rIdx]);
+                float subR = 0.5f * (fxR + modBufR[rIdx]);
+                float cut = juce::jlimit (0.03f, 0.22f, 0.20f - amt * 0.16f);
+                phoneLpL += cut * (subL - phoneLpL);
+                phoneLpR += cut * (subR - phoneLpR);
+                fxL = fxL * (1.0f - amt) + phoneLpL * amt * 1.35f;
+                fxR = fxR * (1.0f - amt) + phoneLpR * amt * 1.35f;
+            }
+            else if (phoneFx == 2)
+            {
+                // 3. Old Vinyl (Warm saturation + dust crackles & hiss)
+                float crackle = (std::abs (wn) > (0.9965f - amt * 0.004f)) ? (wn * 0.26f * amt) : (wn * 0.003f * amt);
+                phoneLpL += (0.45f - amt * 0.22f) * (fxL - phoneLpL);
+                phoneLpR += (0.45f - amt * 0.22f) * (fxR - phoneLpR);
+                float vL = fastTanh ((phoneLpL + crackle) * (1.4f + amt * 1.6f)) * 0.88f;
+                float vR = fastTanh ((phoneLpR - crackle * 0.8f) * (1.4f + amt * 1.6f)) * 0.88f;
+                fxL = fxL * (1.0f - amt * 0.85f) + vL * (amt * 0.85f);
+                fxR = fxR * (1.0f - amt * 0.85f) + vR * (amt * 0.85f);
+            }
+            else if (phoneFx == 3)
+            {
+                // 4. Soft Walls (Padded room damping + dense warm absorption)
+                float dampCut = juce::jlimit (0.08f, 0.45f, 0.42f - amt * 0.30f);
+                phoneLpL += dampCut * (fxL - phoneLpL);
+                phoneLpR += dampCut * (fxR - phoneLpR);
+                fxL = fxL * (1.0f - amt * 0.85f) + phoneLpL * (amt * 0.85f);
+                fxR = fxR * (1.0f - amt * 0.85f) + phoneLpR * (amt * 0.85f);
+            }
+            else if (phoneFx == 4)
+            {
+                // 5. Rainy Weather (Muffled outdoor air + gentle stereo rain patter)
+                phoneLpL += (0.36f - amt * 0.18f) * (fxL - phoneLpL);
+                phoneLpR += (0.36f - amt * 0.18f) * (fxR - phoneLpR);
+                float rainL = wn * 0.014f * amt;
+                float rainR = nextWhiteNoise (noiseSeed) * 0.014f * amt;
+                fxL = phoneLpL + rainL;
+                fxR = phoneLpR + rainR;
+            }
+            else
+            {
+                // 6. Open Air (Wide stereo Haas air + crisp high-shelf breeze)
+                modBufL[modWritePos] = fxL;
+                modBufR[modWritePos] = fxR;
+                int haasIdx = (modWritePos - 420 + modBufSize) & (modBufSize - 1);
+                phoneHpL += 0.22f * (fxL - phoneHpL);
+                phoneHpR += 0.22f * (fxR - phoneHpR);
+                float airL = fxL + (fxL - phoneHpL) * 0.45f * amt + (modBufR[haasIdx] - fxL) * 0.28f * amt;
+                float airR = fxR + (fxR - phoneHpR) * 0.45f * amt + (modBufL[haasIdx] - fxR) * 0.28f * amt;
+                fxL = airL; fxR = airR;
+            }
+            modWritePos = (modWritePos + 1) & (modBufSize - 1);
         }
         else if (mode == 3 && spec > 0.01f)
         {
@@ -162,7 +207,9 @@ void BlessMiniAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
             fxR = fastTanh (fxR * distDrive) * distNorm;
         }
 
-        float outL = fxL * dryMix, outR = fxR * dryMix;
+        float outL = fxL * (1.0f - prismRev * 0.38f) * vol;
+        float outR = fxR * (1.0f - prismRev * 0.38f) * vol;
+
         if (hasReverb)
         {
             float wetL = 0.0f, wetR = 0.0f;
@@ -175,8 +222,8 @@ void BlessMiniAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
                 wetL += yL; wetR += yR;
                 combIdx[c]++;
             }
-            outL += wetL * wetMix;
-            outR += wetR * wetMix;
+            outL += wetL * prismRev * vol * 0.24f;
+            outR += wetR * prismRev * vol * 0.24f;
         }
 
         chL[i] = outL;
