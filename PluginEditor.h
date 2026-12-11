@@ -39,6 +39,7 @@ public:
     ~BlessMiniAudioProcessorEditor() override;
 
     void paint (juce::Graphics&) override;
+    void paintOverChildren (juce::Graphics&) override;
     void resized() override;
 
     void mouseMove (const juce::MouseEvent& e) override;
@@ -49,12 +50,13 @@ public:
 private:
     void timerCallback() override;
     void applyTheme (int themeIdx);
-    void switchMode (int newMode);
+    void syncModeUI (int newMode, bool resetParticles);
     void initGlassShape (int shapeIdx);
     void buildCustomDrawnShape();
+    void initSingularity();
     void initBulletWall (const juce::String& text);
+    void loadVideoFromSource (const juce::String& source);
     void rebuildCachedBackdrop (int w, int h);
-    void drawChibiGirl (juce::Graphics& g, float x, float y, float scale, bool facingRight, float throwAnim, float dancePhase, int actionMode, bool pixelMode, float alpha);
 
     // Themes: 0 = Mono, 1 = Pastel, 2 = Neon, 3 = Cold
     int currentTheme = 0;
@@ -69,17 +71,14 @@ private:
     std::vector<PrismWave> prismWaves;
     std::vector<juce::Point<float>> customStrokePoints;
     bool isDrawingShape = false;
-    int currentShapeIndex = 0; // 0: Prism, 1: Cube, 2: Octa, 3: Torus, 4: Star, 5: Draw
+    int currentShapeIndex = 0;
     float prismRotY = 0.0f, prismRotX = 0.25f;
 
-    // Mode 2: Chibi Stickers (0: Dance, 1: Static, 2: Bombs)
-    struct ChibiSticker { float x, y, vx, vy, size, targetSize, rotation, rotSpeed, life; int shapeType; bool isGolden, isBomb; juce::Colour colour; };
-    struct ChibiExplosion { float x, y, radius, maxRadius, life; };
-    std::vector<ChibiSticker> stickers;
-    std::vector<ChibiExplosion> chibiExplosions;
-    int chibiActionMode = 0;
-    float chibiThrowLeft = 0.0f, chibiThrowRight = 0.0f, chibiBounce = 0.0f, chibiDancePhase = 0.0f;
-    bool nextThrowLeft = true;
+    // Mode 2: Singularity (Warm++ Black Hole Saturation)
+    struct AccretionParticle { float angle, radius, speed, size, heat, tilt; };
+    std::vector<AccretionParticle> accretionDisk;
+    int singularityPalette = 0; // 0: Solar Amber, 1: Theme Sync, 2: Void Crimson
+    float singularitySpin = 0.0f;
 
     // Mode 3: Sky Clash
     struct Rocket { float x, y, vx, vy, hue; int team; std::vector<juce::Point<float>> trail; };
@@ -116,12 +115,18 @@ private:
     int shotCooldown = 0;
     float wallResetTimer = 0.0f;
 
+    // Mode 5: Video Deck (MP4 / URL)
+    juce::VideoComponent videoPlayer { true };
+    bool isVideoLoaded = false;
+    juce::String videoStatusText { "Load MP4 or paste YouTube / Video URL" };
+    std::unique_ptr<juce::FileChooser> fileChooser;
+
     BlessMiniAudioProcessor& audioProcessor;
     MonochromeCalligraphyLookAndFeel monoLnf;
     juce::Random rng;
 
     float phase = 0.0f, prevLow = 0.0f, prevHigh = 0.0f;
-    int currentMode = 0;
+    int lastObservedMode = -1, lastObservedSubMode = -1;
     bool isMiniMode = false;
     float modeTransitionAnim = 1.0f;
     std::array<float, 4> smoothKnobPos { 0.5f, 0.25f, 0.5f, 0.45f };
@@ -131,11 +136,14 @@ private:
     juce::Label valLabel1, valLabel2, valLabel3, valLabel4;
     juce::TextButton modeButton, themeButton, miniButton;
 
+    // Sub-controls per mode
     juce::TextButton shapeSelectBtn, clearDrawBtn;
-    juce::TextButton chibiModeBtn;
+    juce::TextButton singularityColorBtn;
     juce::TextButton turretControlBtn;
     juce::TextEditor wallTextEditor;
     juce::TextButton colorWhiteBtn, colorRedBtn, clearWallBtn;
+    juce::TextButton loadVideoBtn, loadUrlBtn, muteVideoBtn;
+    juce::TextEditor videoUrlEditor;
 
     using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
     std::unique_ptr<SliderAttachment> att1, att2, att3, att4;
