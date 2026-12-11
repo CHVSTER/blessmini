@@ -79,6 +79,7 @@ private:
     void drawLiquidDropletBolt (juce::Graphics& g, float cx, float cy, float r);
     void drawPhoneEnvironmentIcon (juce::Graphics& g, int fxIdx, juce::Rectangle<float> box, bool active);
 
+    static constexpr int numThemes = 6;
     int currentTheme = 0;
     UiThemePalette theme, prevThemePalette;
     float themeFade = 1.0f;
@@ -99,11 +100,13 @@ private:
     int currentShapeIndex = 0;
     float prismRotY = 0.0f, prismRotX = 0.25f;
 
-    // Mode 2: Singularity
-    struct VortexParticle { float angle, radius, baseSpeed, size, heat, trailLen; int layer; };
+    // Mode 2: Singularity (Smooth motion + rounded glowing particles)
+    struct VortexParticle { float angle, radius, baseSpeed, size, heat, trailLen, wobblePhase; int layer; };
     std::vector<VortexParticle> vortexParticles;
     int singularityPalette = 0;
     float singularitySpin = 0.0f;
+    float bhDriftPhaseX = 0.0f, bhDriftPhaseY = 1.1f;
+    float bhOffsetX = 0.0f, bhOffsetY = 0.0f;
 
     // Mode 3: Pocket Phone
     int phoneEffectIndex = 0;
@@ -131,22 +134,25 @@ private:
     int bloomColorMode = 0;
     float bloomResetTimer = 0.0f;
 
-    // Mode 5: Cracked Glass & Flowing Water
+    // Mode 5: Detailed Randomized Cracked Glass & Flowing Water
     struct GlassCrackBranch
     {
         std::vector<juce::Point<float>> points;
         float revealProgress;
         float targetReveal;
         float width;
+        float triggerThreshold; // Staggered activation order
+        int depthLevel;         // 0 = primary fracture, 1 = secondary branch, 2 = micro-webbing
         bool leaksWater;
     };
     struct WaterStreamDrop
     {
         float x, y, vy, radius, trailLen, alpha;
     };
+    std::vector<juce::Point<float>> crackImpactOrigins;
     std::vector<GlassCrackBranch> glassCracks;
     std::vector<WaterStreamDrop> waterStreams;
-    float waterPoolLevel = 0.06f;
+    float waterPoolLevel = 0.05f;
     float waterWavePhase = 0.0f;
     float crackSpawnCooldown = 0.0f;
 
@@ -166,7 +172,7 @@ private:
     juce::Label valLabelVol, valLabelFx;
 
     juce::TextButton modeButton, miniButton;
-    std::array<juce::Rectangle<float>, 3> themeSwatchRects {};
+    std::array<juce::Rectangle<float>, numThemes> themeSwatchRects {};
 
     juce::TextButton shapeSelectBtn, clearDrawBtn;
     juce::TextButton singularityColorBtn;
