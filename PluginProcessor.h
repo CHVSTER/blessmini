@@ -33,7 +33,6 @@ public:
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
     juce::AudioProcessorValueTreeState apvts;
 
-    std::atomic<float> collisionTimePulse { 0.0f };
     juce::String customWallText { "BLESSOUT" };
     juce::String savedVideoPath { "" };
     int uiThemeIndex { 0 };
@@ -48,18 +47,21 @@ public:
 private:
     double currentSampleRate = 44100.0;
     float lpState = 0.0f, envLow = 0.0f, envHigh = 0.0f;
-    float warmLpL = 0.0f, warmLpR = 0.0f;
-    float phaserStateL = 0.0f, phaserStateR = 0.0f;
-    float pullLfoPhase = 0.0f;
+
+    // Singularity & Phone DSP state
+    float softSatLpL = 0.0f, softSatLpR = 0.0f;
+    float phoneLpL = 0.0f, phoneLpR = 0.0f;
+    float phoneHpL = 0.0f, phoneHpR = 0.0f;
+    float modPhase = 0.0f;
+    uint32_t noiseSeed = 22222;
 
     static constexpr int maxCombLen = 4096;
     std::array<std::array<float, maxCombLen>, 4> combL {}, combR {};
     std::array<int, 4> combIdx { 0, 0, 0, 0 };
 
-    static constexpr int pitchBufSize = 16384;
-    std::array<float, pitchBufSize> pitchBufL {}, pitchBufR {};
-    int pitchWritePos = 0;
-    float pitchPhase = 0.0f;
+    static constexpr int modBufSize = 2048;
+    std::array<float, modBufSize> modBufL {}, modBufR {};
+    int modWritePos = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (BlessMiniAudioProcessor)
 };
