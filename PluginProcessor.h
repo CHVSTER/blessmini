@@ -35,7 +35,7 @@ public:
 
     std::atomic<float> collisionTimePulse { 0.0f };
     juce::String customWallText { "BLESSOUT" };
-    juce::String savedMediaPath { "" };
+    juce::String savedVideoPath { "" };
     int uiThemeIndex { 0 };
 
     std::atomic<float> lowEnergy  { 0.0f };
@@ -48,7 +48,9 @@ public:
 private:
     double currentSampleRate = 44100.0;
     float lpState = 0.0f, envLow = 0.0f, envHigh = 0.0f;
+    float warmLpL = 0.0f, warmLpR = 0.0f;
     float phaserStateL = 0.0f, phaserStateR = 0.0f;
+    float pullLfoPhase = 0.0f;
 
     static constexpr int maxCombLen = 4096;
     std::array<std::array<float, maxCombLen>, 4> combL {}, combR {};
