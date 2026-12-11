@@ -21,7 +21,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout BlessMiniAudioProcessor::cre
     std::vector<std::unique_ptr<juce::RangedAudioParameter>> params;
     params.push_back (std::make_unique<juce::AudioParameterFloat>  (juce::ParameterID { "volume",   1 }, "Output",      juce::NormalisableRange<float> (0.0f, 2.0f, 0.01f), 1.0f));
     params.push_back (std::make_unique<juce::AudioParameterFloat>  (juce::ParameterID { "modespec", 1 }, "Mode FX",     juce::NormalisableRange<float> (0.0f, 1.0f, 0.01f), 0.45f));
-    params.push_back (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "mode",     1 }, "Active Mode", juce::StringArray { "I. Glass Prism", "II. Singularity", "III. Pocket Phone", "IV. Uzi Wall", "V. Video Deck" }, 0));
+    params.push_back (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "mode",     1 }, "Active Mode", juce::StringArray { "I. Glass Prism", "II. Singularity", "III. Pocket Phone", "IV. Floral Bloom", "V. Cracked Glass" }, 0));
     params.push_back (std::make_unique<juce::AudioParameterInt>    (juce::ParameterID { "submode",  1 }, "Sub-Mode",    0, 5, 0));
     return { params.begin(), params.end() };
 }
@@ -43,8 +43,15 @@ void BlessMiniAudioProcessor::prepareToPlay (double sampleRate, int)
     softSatLpL = softSatLpR = 0.0f;
     phoneLpL = phoneLpR = 0.0f;
     phoneHpL = phoneHpR = 0.0f;
+    gritLpL = gritLpR = 0.0f;
+    transientFastEnv = 0.0f;
+    transientSlowEnv = 0.0f;
+    softFadeGain = 1.0f;
+    waterLpL = waterLpR = 0.0f;
     modPhase = 0.0f;
     modWritePos = 0;
+    dropSpawnCounter = 0;
+    for (auto& d : dropVoices) d.active = false;
     for (auto& c : combL) c.fill (0.0f);
     for (auto& c : combR) c.fill (0.0f);
     modBufL.fill (0.0f);
@@ -68,18 +75,17 @@ void BlessMiniAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
     const float dt = 1.0f / static_cast<float> (currentSampleRate);
     const float alphaLow = dt / (0.00106f + dt);
 
-    // Mode 0 (Glass Prism): Crystalline Reverb controlled by Mode FX
-    const float prismRev = (mode == 0) ? (0.12f + spec * 0.85f) : ((mode == 2 && subMode == 3) ? (0.18f + spec * 0.42f) : 0.0f);
+    const float prismRev = (mode == 0) ? (0.12f + spec * 0.85f)
+                         : ((mode == 2 && subMode == 3) ? (0.18f + spec * 0.42f)
+                         : ((mode == 3) ? (0.08f + spec * 0.35f)
+                         : ((mode == 4) ? (0.14f + spec * 0.38f) : 0.0f)));
     const bool  hasReverb = prismRev > 0.001f;
 
-    // Mode 1 (Singularity): Soft Warm Saturation + Gentle Gravitational Pull
-    const float softDrive = 1.0f + spec * 3.8f;
-    const float softNorm  = (mode == 1 && spec > 0.01f) ? (1.0f / fastTanh (softDrive)) : 1.0f;
+    const float softDrive  = 1.0f + spec * 3.8f;
+    const float softNorm   = (mode == 1 && spec > 0.01f) ? (1.0f / fastTanh (softDrive)) : 1.0f;
     const float softWarmLp = juce::jlimit (0.14f, 0.96f, 0.94f - spec * 0.65f);
 
-    // Mode 3 (Uzi Wall): Hard Distortion
-    const float distDrive = 1.0f + spec * 18.0f;
-    const float distNorm  = (mode == 3 && spec > 0.01f) ? (1.0f / fastTanh (distDrive)) : 1.0f;
+    const float fadeDecayRate = (1.6f + spec * 14.0f) * dt;
 
     const int combDelaysL[4] = { 1117, 1357, 1613, 1931 };
     const int combDelaysR[4] = { 1181, 1423, 1697, 1999 };
@@ -104,7 +110,6 @@ void BlessMiniAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
 
         if (mode == 1 && spec > 0.005f)
         {
-            // Soft Saturation + Velvet Silk Roll-off + Subtle Center Pull
             float mid  = 0.5f * (fxL + fxR);
             float side = 0.5f * (fxL - fxR) * (1.0f - spec * 0.30f);
             float sL = mid + side, sR = mid - side;
@@ -112,7 +117,6 @@ void BlessMiniAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
             softSatLpL += softWarmLp * (sL - softSatLpL);
             softSatLpR += softWarmLp * (sR - softSatLpR);
 
-            // Soft tube-style even-harmonic saturation
             float satL = fastTanh ((softSatLpL + 0.14f * spec * softSatLpL * softSatLpL) * softDrive) * softNorm;
             float satR = fastTanh ((softSatLpR + 0.14f * spec * softSatLpR * softSatLpR) * softDrive) * softNorm;
 
@@ -121,14 +125,13 @@ void BlessMiniAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
         }
         else if (mode == 2)
         {
-            // Pocket Phone 6 Environmental FX
             int phoneFx = subMode % 6;
             float amt = 0.25f + spec * 0.75f;
             float wn = nextWhiteNoise (noiseSeed);
 
             if (phoneFx == 0)
             {
-                // 1. Walkie-Talkie (Bandpass 450Hz-2.8kHz + squelch grit + radio compression)
+                // 1. Walkie-Talkie
                 phoneHpL += 0.07f * (fxL - phoneHpL);
                 phoneHpR += 0.07f * (fxR - phoneHpR);
                 float bpL = fxL - phoneHpL, bpR = fxR - phoneHpR;
@@ -142,7 +145,7 @@ void BlessMiniAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
             }
             else if (phoneFx == 1)
             {
-                // 2. Underwater (Deep submerged LPF + liquid chorus modulation)
+                // 2. Underwater
                 modBufL[modWritePos] = fxL;
                 modBufR[modWritePos] = fxR;
                 modPhase += (0.85f + amt * 1.6f) * dt;
@@ -159,18 +162,22 @@ void BlessMiniAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
             }
             else if (phoneFx == 2)
             {
-                // 3. Old Vinyl (Warm saturation + dust crackles & hiss)
-                float crackle = (std::abs (wn) > (0.9965f - amt * 0.004f)) ? (wn * 0.26f * amt) : (wn * 0.003f * amt);
-                phoneLpL += (0.45f - amt * 0.22f) * (fxL - phoneLpL);
-                phoneLpR += (0.45f - amt * 0.22f) * (fxR - phoneLpR);
-                float vL = fastTanh ((phoneLpL + crackle) * (1.4f + amt * 1.6f)) * 0.88f;
-                float vR = fastTanh ((phoneLpR - crackle * 0.8f) * (1.4f + amt * 1.6f)) * 0.88f;
-                fxL = fxL * (1.0f - amt * 0.85f) + vL * (amt * 0.85f);
-                fxR = fxR * (1.0f - amt * 0.85f) + vR * (amt * 0.85f);
+                // 3. Soft Warm & Gritty Analog Vinyl
+                gritLpL += 0.18f * (wn - gritLpL);
+                float softDust = (std::abs (wn) > 0.9982f) ? (gritLpL * 0.14f * amt) : (gritLpL * 0.018f * amt);
+                float warmCut = juce::jlimit (0.14f, 0.48f, 0.44f - amt * 0.26f);
+                phoneLpL += warmCut * (fxL - phoneLpL);
+                phoneLpR += warmCut * (fxR - phoneLpR);
+                float vDrive = 1.25f + amt * 1.85f;
+                float vNorm  = 1.0f / fastTanh (vDrive);
+                float warmL  = fastTanh ((phoneLpL + 0.16f * phoneLpL * phoneLpL + softDust) * vDrive) * vNorm;
+                float warmR  = fastTanh ((phoneLpR + 0.16f * phoneLpR * phoneLpR - softDust * 0.85f) * vDrive) * vNorm;
+                fxL = fxL * (1.0f - amt * 0.88f) + warmL * (amt * 0.88f);
+                fxR = fxR * (1.0f - amt * 0.88f) + warmR * (amt * 0.88f);
             }
             else if (phoneFx == 3)
             {
-                // 4. Soft Walls (Padded room damping + dense warm absorption)
+                // 4. Soft Walls
                 float dampCut = juce::jlimit (0.08f, 0.45f, 0.42f - amt * 0.30f);
                 phoneLpL += dampCut * (fxL - phoneLpL);
                 phoneLpR += dampCut * (fxR - phoneLpR);
@@ -179,17 +186,52 @@ void BlessMiniAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
             }
             else if (phoneFx == 4)
             {
-                // 5. Rainy Weather (Muffled outdoor air + gentle stereo rain patter)
-                phoneLpL += (0.36f - amt * 0.18f) * (fxL - phoneLpL);
-                phoneLpR += (0.36f - amt * 0.18f) * (fxR - phoneLpR);
-                float rainL = wn * 0.014f * amt;
-                float rainR = nextWhiteNoise (noiseSeed) * 0.014f * amt;
-                fxL = phoneLpL + rainL;
-                fxR = phoneLpR + rainR;
+                // 5. Rainy Weather with Bubbling & Dripping Raindrops
+                phoneLpL += (0.42f - amt * 0.18f) * (fxL - phoneLpL);
+                phoneLpR += (0.42f - amt * 0.18f) * (fxR - phoneLpR);
+                gritLpL += 0.14f * (wn - gritLpL);
+                float rainBedL = gritLpL * 0.018f * amt;
+                float rainBedR = nextWhiteNoise (noiseSeed) * 0.008f * amt;
+
+                if (--dropSpawnCounter <= 0)
+                {
+                    float r1 = 0.5f + 0.5f * nextWhiteNoise (noiseSeed);
+                    dropSpawnCounter = (int) (currentSampleRate * (0.035f + r1 * (0.18f - amt * 0.11f)));
+                    for (auto& d : dropVoices)
+                    {
+                        if (! d.active)
+                        {
+                            float rPitch = 0.5f + 0.5f * nextWhiteNoise (noiseSeed);
+                            d.active    = true;
+                            d.phase     = 0.0f;
+                            d.freq      = 580.0f + rPitch * 1150.0f;
+                            d.freqSweep = 2600.0f + rPitch * 3400.0f;
+                            d.env       = (0.055f + 0.055f * rPitch) * amt;
+                            d.pan       = 0.15f + 0.70f * (0.5f + 0.5f * nextWhiteNoise (noiseSeed));
+                            break;
+                        }
+                    }
+                }
+
+                float dropsL = 0.0f, dropsR = 0.0f;
+                for (auto& d : dropVoices)
+                {
+                    if (! d.active) continue;
+                    float sig = std::sin (d.phase * 6.2831853f) * d.env;
+                    dropsL += sig * (1.0f - d.pan);
+                    dropsR += sig * d.pan;
+                    d.phase += d.freq * dt;
+                    if (d.phase >= 1.0f) d.phase -= 1.0f;
+                    d.freq  += d.freqSweep * dt;
+                    d.env   *= (1.0f - 34.0f * dt);
+                    if (d.env < 0.0004f) d.active = false;
+                }
+                fxL = phoneLpL + rainBedL + dropsL;
+                fxR = phoneLpR + rainBedR + dropsR;
             }
             else
             {
-                // 6. Open Air (Wide stereo Haas air + crisp high-shelf breeze)
+                // 6. Open Air
                 modBufL[modWritePos] = fxL;
                 modBufR[modWritePos] = fxR;
                 int haasIdx = (modWritePos - 420 + modBufSize) & (modBufSize - 1);
@@ -203,8 +245,39 @@ void BlessMiniAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
         }
         else if (mode == 3 && spec > 0.01f)
         {
-            fxL = fastTanh (fxL * distDrive) * distNorm;
-            fxR = fastTanh (fxR * distDrive) * distNorm;
+            float bloomWarm  = fastTanh (fxL * (1.0f + spec * 1.4f)) / fastTanh (1.0f + spec * 1.4f);
+            float bloomWarmR = fastTanh (fxR * (1.0f + spec * 1.4f)) / fastTanh (1.0f + spec * 1.4f);
+            fxL = fxL * (1.0f - spec * 0.35f) + bloomWarm * (spec * 0.35f);
+            fxR = fxR * (1.0f - spec * 0.35f) + bloomWarmR * (spec * 0.35f);
+        }
+        else if (mode == 4)
+        {
+            // V. Cracked Glass & Water: Soft fade-out envelope for every individual sound/note
+            float absIn = std::max (std::abs (fxL), std::abs (fxR));
+            float fastCoeff = (absIn > transientFastEnv) ? 0.04f : (18.0f * dt);
+            float slowCoeff = (absIn > transientSlowEnv) ? 0.0015f : (3.5f * dt);
+            transientFastEnv += fastCoeff * (absIn - transientFastEnv);
+            transientSlowEnv += slowCoeff * (absIn - transientSlowEnv);
+
+            if (transientFastEnv > transientSlowEnv * 1.38f + 0.004f)
+            {
+                softFadeGain += 0.025f * (1.0f - softFadeGain);
+            }
+            else
+            {
+                float floorLevel = 0.12f * (1.0f - spec * 0.85f);
+                softFadeGain = floorLevel + (softFadeGain - floorLevel) * std::max (0.0f, 1.0f - fadeDecayRate);
+            }
+
+            float waterCut = juce::jlimit (0.08f, 0.92f, 0.22f + softFadeGain * 0.70f);
+            waterLpL += waterCut * (fxL - waterLpL);
+            waterLpR += waterCut * (fxR - waterLpR);
+
+            float blend = spec * 0.90f;
+            float shapedL = waterLpL * softFadeGain;
+            float shapedR = waterLpR * softFadeGain;
+            fxL = fxL * (1.0f - blend) + shapedL * blend;
+            fxR = fxR * (1.0f - blend) + shapedR * blend;
         }
 
         float outL = fxL * (1.0f - prismRev * 0.38f) * vol;
@@ -246,8 +319,7 @@ juce::AudioProcessorEditor* BlessMiniAudioProcessor::createEditor() { return new
 void BlessMiniAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState();
-    state.setProperty ("customWallText", customWallText, nullptr);
-    state.setProperty ("savedVideoPath", savedVideoPath, nullptr);
+    state.setProperty ("customBloomText", customBloomText, nullptr);
     state.setProperty ("uiThemeIndex", uiThemeIndex, nullptr);
     std::unique_ptr<juce::XmlElement> xml (state.createXml());
     copyXmlToBinary (*xml, destData);
@@ -260,8 +332,7 @@ void BlessMiniAudioProcessor::setStateInformation (const void* data, int sizeInB
     {
         auto tree = juce::ValueTree::fromXml (*xml);
         apvts.replaceState (tree);
-        customWallText = tree.getProperty ("customWallText", "BLESSOUT").toString();
-        savedVideoPath = tree.getProperty ("savedVideoPath", "").toString();
+        customBloomText = tree.getProperty ("customBloomText", "BLESSOUT").toString();
         uiThemeIndex = (int) tree.getProperty ("uiThemeIndex", 0);
     }
 }
