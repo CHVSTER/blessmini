@@ -17,7 +17,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout BlessMiniAudioProcessor::cre
     params.push_back (std::make_unique<juce::AudioParameterFloat>  (juce::ParameterID { "space",    1 }, "Space",       juce::NormalisableRange<float> (0.0f, 1.0f, 0.01f),   0.25f));
     params.push_back (std::make_unique<juce::AudioParameterFloat>  (juce::ParameterID { "pitch",    1 }, "Pitch",       juce::NormalisableRange<float> (-12.0f, 12.0f, 0.5f), 0.0f));
     params.push_back (std::make_unique<juce::AudioParameterFloat>  (juce::ParameterID { "modespec", 1 }, "Mode FX",     juce::NormalisableRange<float> (0.0f, 1.0f, 0.01f),   0.45f));
-    params.push_back (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "mode",     1 }, "Active Mode", juce::StringArray { "I. Glass Prism", "II. Singularity", "III. Sky Clash", "IV. Uzi Wall", "V. Video Deck" }, 0));
+    params.push_back (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "mode",     1 }, "Active Mode", juce::StringArray { "I. Glass Prism", "II. Singularity", "III. Sky Clash", "IV. Uzi Wall", "V. Media Deck" }, 0));
     params.push_back (std::make_unique<juce::AudioParameterInt>    (juce::ParameterID { "submode",  1 }, "Sub-Mode",    0, 5, 0));
     return { params.begin(), params.end() };
 }
@@ -84,7 +84,7 @@ void BlessMiniAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
     const float distDrive = 1.0f + spec * 18.0f;
     const float distNorm  = (mode == 3 && spec > 0.01f) ? (1.0f / fastTanh (distDrive)) : 1.0f;
 
-    // Mode 4 (Video Deck): Resonant sweep filter
+    // Mode 4 (Media Deck): Smooth LP sweep filter
     const float vidCut = juce::jlimit (0.05f, 0.95f, 0.12f + spec * 0.82f);
 
     const int combDelaysL[4] = { 1117, 1357, 1613, 1931 };
@@ -130,7 +130,6 @@ void BlessMiniAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
 
         if (mode == 1 && spec > 0.01f)
         {
-            // Warm++ asymmetric tube + accretion saturation
             float sL = fastTanh ((fxL + asymBias * fxL * fxL) * satDrive) * satNorm;
             float sR = fastTanh ((fxR + asymBias * fxR * fxR) * satDrive) * satNorm;
             fxL = fxL * (1.0f - spec * 0.35f) + sL * (0.65f + spec * 0.35f);
@@ -191,7 +190,7 @@ void BlessMiniAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState();
     state.setProperty ("customWallText", customWallText, nullptr);
-    state.setProperty ("savedVideoPath", savedVideoPath, nullptr);
+    state.setProperty ("savedMediaPath", savedMediaPath, nullptr);
     state.setProperty ("uiThemeIndex", uiThemeIndex, nullptr);
     std::unique_ptr<juce::XmlElement> xml (state.createXml());
     copyXmlToBinary (*xml, destData);
@@ -205,7 +204,7 @@ void BlessMiniAudioProcessor::setStateInformation (const void* data, int sizeInB
         auto tree = juce::ValueTree::fromXml (*xml);
         apvts.replaceState (tree);
         customWallText = tree.getProperty ("customWallText", "BLESSOUT").toString();
-        savedVideoPath = tree.getProperty ("savedVideoPath", "").toString();
+        savedMediaPath = tree.getProperty ("savedMediaPath", "").toString();
         uiThemeIndex = (int) tree.getProperty ("uiThemeIndex", 0);
     }
 }
