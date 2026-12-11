@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(blessmini VERSION 2.0.0)
+project(blessmini VERSION 2.2.0)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -52,7 +52,6 @@ target_compile_definitions(blessmini
 target_link_libraries(blessmini
     PRIVATE
         juce::juce_audio_utils
-        juce::juce_video
     PUBLIC
         juce::juce_recommended_config_flags
         juce::juce_recommended_lto_flags
