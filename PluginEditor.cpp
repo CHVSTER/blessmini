@@ -21,6 +21,16 @@ static UiThemePalette getPaletteForTheme (int idx)
              juce::Colours::white, juce::Colour::fromRGB (180, 180, 190), juce::Colour::fromRGB (242, 242, 246), juce::Colour::fromRGB (185, 185, 195), juce::Colours::white };
 }
 
+static void setAutomatableInt (juce::AudioProcessorValueTreeState& apvts, const juce::String& paramID, int newValue)
+{
+    if (auto* p = apvts.getParameter (paramID))
+    {
+        p->beginChangeGesture();
+        p->setValueNotifyingHost (p->convertTo0to1 ((float) newValue));
+        p->endChangeGesture();
+    }
+}
+
 void MonochromeCalligraphyLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int width, int height, float sliderPos, float rotaryStartAngle, float rotaryEndAngle, juce::Slider&)
 {
     auto bounds = juce::Rectangle<float> ((float) x, (float) y, (float) width, (float) height).reduced (3.0f);
@@ -90,7 +100,11 @@ BlessMiniAudioProcessorEditor::BlessMiniAudioProcessorEditor (BlessMiniAudioProc
     att3 = std::make_unique<SliderAttachment> (audioProcessor.apvts, "pitch",    knob3);
     att4 = std::make_unique<SliderAttachment> (audioProcessor.apvts, "modespec", knob4);
 
-    modeButton.onClick = [this] { switchMode ((currentMode + 1) % 4); };
+    modeButton.onClick = [this]
+    {
+        int nextMode = (lastObservedMode + 1) % 5;
+        setAutomatableInt (audioProcessor.apvts, "mode", nextMode);
+    };
     addAndMakeVisible (modeButton);
 
     themeButton.onClick = [this] { applyTheme ((currentTheme + 1) % 4); };
@@ -100,33 +114,26 @@ BlessMiniAudioProcessorEditor::BlessMiniAudioProcessorEditor (BlessMiniAudioProc
     miniButton.onClick = [this] { isMiniMode = ! isMiniMode; miniButton.setButtonText (isMiniMode ? "Full" : "Mini"); modeTransitionAnim = 0.0f; cachedW = 0; setSize (isMiniMode ? 225 : 520, isMiniMode ? 225 : 580); };
     addAndMakeVisible (miniButton);
 
+    // Mode 1 controls
     shapeSelectBtn.setButtonText ("Shape: Prism");
-    shapeSelectBtn.onClick = [this] { initGlassShape ((currentShapeIndex + 1) % 6); resized(); };
+    shapeSelectBtn.onClick = [this] { setAutomatableInt (audioProcessor.apvts, "submode", (currentShapeIndex + 1) % 6); };
     addChildComponent (shapeSelectBtn);
 
     clearDrawBtn.setButtonText ("Clear Draw");
     clearDrawBtn.onClick = [this] { customStrokePoints.clear(); shards.clear(); };
     addChildComponent (clearDrawBtn);
 
-    chibiModeBtn.setButtonText ("Chibi: Dance");
-    chibiModeBtn.onClick = [this]
-    {
-        chibiActionMode = (chibiActionMode + 1) % 3;
-        const char* names[3] = { "Chibi: Dance", "Chibi: Static", "Chibi: Bombs" };
-        chibiModeBtn.setButtonText (names[chibiActionMode]);
-        stickers.clear(); chibiExplosions.clear();
-    };
-    addChildComponent (chibiModeBtn);
+    // Mode 2 (Singularity) controls
+    singularityColorBtn.setButtonText ("Core: Solar");
+    singularityColorBtn.onClick = [this] { setAutomatableInt (audioProcessor.apvts, "submode", (singularityPalette + 1) % 3); };
+    addChildComponent (singularityColorBtn);
 
+    // Mode 3 controls
     turretControlBtn.setButtonText ("Guns: Auto");
-    turretControlBtn.onClick = [this]
-    {
-        isManualTurret = ! isManualTurret;
-        turretControlBtn.setButtonText (isManualTurret ? "Guns: Manual" : "Guns: Auto");
-        turretControlBtn.setToggleState (isManualTurret, juce::dontSendNotification);
-    };
+    turretControlBtn.onClick = [this] { setAutomatableInt (audioProcessor.apvts, "submode", isManualTurret ? 0 : 1); };
     addChildComponent (turretControlBtn);
 
+    // Mode 4 controls
     wallTextEditor.setText (audioProcessor.customWallText, juce::dontSendNotification);
     wallTextEditor.setInputRestrictions (24);
     wallTextEditor.setJustification (juce::Justification::centredLeft);
@@ -139,27 +146,108 @@ BlessMiniAudioProcessorEditor::BlessMiniAudioProcessorEditor (BlessMiniAudioProc
     };
     addChildComponent (wallTextEditor);
 
-    auto setWallColor = [this] (int mode)
-    {
-        wallColorMode = mode; audioProcessor.wallBulletColorMode = mode;
-        colorWhiteBtn.setToggleState (mode == 0, juce::dontSendNotification);
-        colorRedBtn.setToggleState (mode == 1, juce::dontSendNotification);
-    };
-
-    colorWhiteBtn.setButtonText ("White"); colorWhiteBtn.onClick = [setWallColor] { setWallColor (0); }; addChildComponent (colorWhiteBtn);
-    colorRedBtn.setButtonText ("Red"); colorRedBtn.onClick = [setWallColor] { setWallColor (1); }; addChildComponent (colorRedBtn);
+    colorWhiteBtn.setButtonText ("White"); colorWhiteBtn.onClick = [this] { setAutomatableInt (audioProcessor.apvts, "submode", 0); }; addChildComponent (colorWhiteBtn);
+    colorRedBtn.setButtonText ("Red");     colorRedBtn.onClick   = [this] { setAutomatableInt (audioProcessor.apvts, "submode", 1); }; addChildComponent (colorRedBtn);
     clearWallBtn.setButtonText ("Reset 15s"); clearWallBtn.onClick = [this] { initBulletWall (wallTextEditor.getText()); debris.clear(); tracers.clear(); wallResetTimer = 0.0f; }; addChildComponent (clearWallBtn);
 
-    setWallColor (audioProcessor.wallBulletColorMode);
+    // Mode 5 (Video Deck) controls
+    addChildComponent (videoPlayer);
+    loadVideoBtn.setButtonText ("Load MP4");
+    loadVideoBtn.onClick = [this]
+    {
+        fileChooser = std::make_unique<juce::FileChooser> ("Select Video File (MP4 / MOV)", juce::File {}, "*.mp4;*.mov;*.avi;*.wmv;*.mkv");
+        fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this] (const juce::FileChooser& fc)
+        {
+            auto file = fc.getResult();
+            if (file.existsAsFile())
+                loadVideoFromSource (file.getFullPathName());
+        });
+    };
+    addChildComponent (loadVideoBtn);
+
+    videoUrlEditor.setTextToShowWhenEmpty ("Paste YouTube / MP4 link...", juce::Colours::grey);
+    videoUrlEditor.setFont (juce::Font (juce::FontOptions (12.0f, juce::Font::plain)));
+    addChildComponent (videoUrlEditor);
+
+    loadUrlBtn.setButtonText ("Open URL");
+    loadUrlBtn.onClick = [this]
+    {
+        auto urlStr = videoUrlEditor.getText().trim();
+        if (urlStr.isNotEmpty())
+            loadVideoFromSource (urlStr);
+    };
+    addChildComponent (loadUrlBtn);
+
+    muteVideoBtn.setButtonText ("Audio: Off");
+    muteVideoBtn.onClick = [this]
+    {
+        bool newMute = videoPlayer.getAudioVolume() > 0.01f;
+        videoPlayer.setAudioVolume (newMute ? 0.0f : 1.0f);
+        muteVideoBtn.setButtonText (newMute ? "Audio: Off" : "Audio: On");
+    };
+    addChildComponent (muteVideoBtn);
+
     applyTheme (audioProcessor.uiThemeIndex);
     initGlassShape (0);
+    initSingularity();
     initBulletWall (audioProcessor.customWallText);
-    switchMode (audioProcessor.activeMode.load());
+
+    int initialMode = (int) audioProcessor.apvts.getRawParameterValue ("mode")->load();
+    syncModeUI (initialMode, true);
+    if (audioProcessor.savedVideoPath.isNotEmpty())
+    {
+        videoUrlEditor.setText (audioProcessor.savedVideoPath, juce::dontSendNotification);
+        loadVideoFromSource (audioProcessor.savedVideoPath);
+    }
+
     setSize (520, 580);
     startTimerHz (45);
 }
 
-BlessMiniAudioProcessorEditor::~BlessMiniAudioProcessorEditor() { setLookAndFeel (nullptr); }
+BlessMiniAudioProcessorEditor::~BlessMiniAudioProcessorEditor()
+{
+    videoPlayer.closeVideo();
+    setLookAndFeel (nullptr);
+}
+
+void BlessMiniAudioProcessorEditor::loadVideoFromSource (const juce::String& source)
+{
+    audioProcessor.savedVideoPath = source;
+    videoPlayer.closeVideo();
+    isVideoLoaded = false;
+
+    juce::File f (source);
+    if (f.existsAsFile())
+    {
+        auto res = videoPlayer.load (f);
+        if (res.wasOk())
+        {
+            isVideoLoaded = true;
+            videoPlayer.setAudioVolume (0.0f);
+            videoPlayer.play();
+            videoStatusText = f.getFileName();
+        }
+        else videoStatusText = "Error: " + res.getErrorMessage();
+    }
+    else if (source.startsWithIgnoreCase ("http"))
+    {
+        juce::URL url (source);
+        auto res = videoPlayer.load (url);
+        if (res.wasOk())
+        {
+            isVideoLoaded = true;
+            videoPlayer.setAudioVolume (0.0f);
+            videoPlayer.play();
+            videoStatusText = "Streaming URL";
+        }
+        else
+        {
+            videoStatusText = "YouTube/Stream blocked by OS codec - opening browser & use MP4";
+            url.launchInDefaultBrowser();
+        }
+    }
+    resized();
+}
 
 void BlessMiniAudioProcessorEditor::applyTheme (int themeIdx)
 {
@@ -174,14 +262,17 @@ void BlessMiniAudioProcessorEditor::applyTheme (int themeIdx)
 
     for (auto* l : { &label1, &label2, &label3, &label4 }) l->setColour (juce::Label::textColourId, theme.textPrimary);
     for (auto* vl : { &valLabel1, &valLabel2, &valLabel3, &valLabel4 }) vl->setColour (juce::Label::textColourId, theme.textSecondary);
-    for (auto* b : { &modeButton, &themeButton, &miniButton, &shapeSelectBtn, &clearDrawBtn, &chibiModeBtn, &turretControlBtn, &colorWhiteBtn, &clearWallBtn })
+    for (auto* b : { &modeButton, &themeButton, &miniButton, &shapeSelectBtn, &clearDrawBtn, &singularityColorBtn, &turretControlBtn, &colorWhiteBtn, &clearWallBtn, &loadVideoBtn, &loadUrlBtn, &muteVideoBtn })
         b->setColour (juce::TextButton::textColourOffId, theme.textPrimary);
     colorRedBtn.setColour (juce::TextButton::textColourOffId, juce::Colour::fromRGB (255, 110, 110));
 
-    wallTextEditor.setColour (juce::TextEditor::backgroundColourId, theme.bgBotRight);
-    wallTextEditor.setColour (juce::TextEditor::textColourId, theme.textPrimary);
-    wallTextEditor.setColour (juce::TextEditor::outlineColourId, theme.borderGlow.withAlpha (0.55f));
-    wallTextEditor.setColour (juce::TextEditor::focusedOutlineColourId, theme.accentPrimary);
+    for (auto* ed : { &wallTextEditor, &videoUrlEditor })
+    {
+        ed->setColour (juce::TextEditor::backgroundColourId, theme.bgBotRight);
+        ed->setColour (juce::TextEditor::textColourId, theme.textPrimary);
+        ed->setColour (juce::TextEditor::outlineColourId, theme.borderGlow.withAlpha (0.55f));
+        ed->setColour (juce::TextEditor::focusedOutlineColourId, theme.accentPrimary);
+    }
     repaint();
 }
 
@@ -190,9 +281,9 @@ void BlessMiniAudioProcessorEditor::mouseMove (const juce::MouseEvent& e) { turr
 void BlessMiniAudioProcessorEditor::mouseDown (const juce::MouseEvent& e)
 {
     turretAimPos = e.position;
-    if (currentMode == 2 && isManualTurret) isMouseFiring = true;
+    if (lastObservedMode == 2 && isManualTurret) isMouseFiring = true;
 
-    if (currentMode == 0 && currentShapeIndex == 5 && ! isMiniMode)
+    if (lastObservedMode == 0 && currentShapeIndex == 5 && ! isMiniMode)
     {
         float topH = 84.0f, visH = (float) getHeight() - topH - 114.0f;
         if (e.position.y > topH && e.position.y < topH + visH)
@@ -207,7 +298,7 @@ void BlessMiniAudioProcessorEditor::mouseDown (const juce::MouseEvent& e)
 void BlessMiniAudioProcessorEditor::mouseDrag (const juce::MouseEvent& e)
 {
     turretAimPos = e.position;
-    if (isDrawingShape && currentMode == 0 && currentShapeIndex == 5)
+    if (isDrawingShape && lastObservedMode == 0 && currentShapeIndex == 5)
     {
         float topH = 84.0f, visH = (float) getHeight() - topH - 114.0f;
         if (e.position.y > topH && e.position.y < topH + visH)
@@ -225,6 +316,24 @@ void BlessMiniAudioProcessorEditor::mouseUp (const juce::MouseEvent&)
     {
         isDrawingShape = false;
         buildCustomDrawnShape();
+    }
+}
+
+void BlessMiniAudioProcessorEditor::initSingularity()
+{
+    accretionDisk.clear();
+    accretionDisk.reserve (130);
+    for (int i = 0; i < 130; ++i)
+    {
+        float normR = (float) i / 130.0f;
+        AccretionParticle p;
+        p.angle  = rng.nextFloat() * juce::MathConstants<float>::twoPi;
+        p.radius = 44.0f + normR * 135.0f + (rng.nextFloat() - 0.5f) * 8.0f;
+        p.speed  = (0.045f + (1.0f - normR) * 0.085f) * (0.85f + rng.nextFloat() * 0.3f);
+        p.size   = 1.6f + (1.0f - normR) * 2.8f;
+        p.heat   = 1.0f - normR;
+        p.tilt   = (rng.nextFloat() - 0.5f) * 0.14f;
+        accretionDisk.push_back (p);
     }
 }
 
@@ -247,10 +356,8 @@ void BlessMiniAudioProcessorEditor::buildCustomDrawnShape()
         Vec3 p0 = pts[i], p1 = pts[(i + 1) % pts.size()];
         Vec3 f0 { p0.x, p0.y, 14.0f }, f1 { p1.x, p1.y, 14.0f };
         Vec3 b0 { p0.x, p0.y, -14.0f }, b1 { p1.x, p1.y, -14.0f };
-        addTri (front, f0, f1);
-        addTri (back, b1, b0);
-        addTri (f0, b0, b1);
-        addTri (f0, b1, f1);
+        addTri (front, f0, f1); addTri (back, b1, b0);
+        addTri (f0, b0, b1); addTri (f0, b1, f1);
     }
 }
 
@@ -399,31 +506,38 @@ void BlessMiniAudioProcessorEditor::initBulletWall (const juce::String& rawText)
     }
 }
 
-void BlessMiniAudioProcessorEditor::switchMode (int newMode)
+void BlessMiniAudioProcessorEditor::syncModeUI (int newMode, bool resetParticles)
 {
-    currentMode = newMode; audioProcessor.activeMode.store (currentMode); modeTransitionAnim = 0.0f;
-    const char* titles[4] = { "I. Glass Prism", "II. Chibi Stickers", "III. Sky Clash", "IV. Uzi Wall" };
-    modeButton.setButtonText (titles[currentMode]);
+    lastObservedMode = newMode;
+    modeTransitionAnim = 0.0f;
+    const char* titles[5] = { "I. Glass Prism", "II. Singularity", "III. Sky Clash", "IV. Uzi Wall", "V. Video Deck" };
+    modeButton.setButtonText (titles[newMode]);
     label1.setText ("Volume", juce::dontSendNotification); label2.setText ("Space", juce::dontSendNotification); label3.setText ("Pitch", juce::dontSendNotification);
 
-    if (currentMode == 0)      { label4.setText ("Reverb",    juce::dontSendNotification); prismWaves.clear(); }
-    else if (currentMode == 1) { label4.setText ("Bitcrush",  juce::dontSendNotification); stickers.clear(); chibiExplosions.clear(); }
-    else if (currentMode == 2) { label4.setText ("Time/Fade", juce::dontSendNotification); rockets.clear(); smokePuffs.clear(); sparks.clear(); shockwaves.clear(); }
-    else                       { label4.setText ("Distort",   juce::dontSendNotification); initBulletWall (wallTextEditor.getText()); debris.clear(); tracers.clear(); wallResetTimer = 0.0f; }
+    if (newMode == 0)      { label4.setText ("Reverb",    juce::dontSendNotification); if (resetParticles) prismWaves.clear(); }
+    else if (newMode == 1) { label4.setText ("Drive++",   juce::dontSendNotification); }
+    else if (newMode == 2) { label4.setText ("Time/Fade", juce::dontSendNotification); if (resetParticles) { rockets.clear(); smokePuffs.clear(); sparks.clear(); shockwaves.clear(); } }
+    else if (newMode == 3) { label4.setText ("Distort",   juce::dontSendNotification); if (resetParticles) { initBulletWall (wallTextEditor.getText()); debris.clear(); tracers.clear(); wallResetTimer = 0.0f; } }
+    else                   { label4.setText ("Speed/FX",  juce::dontSendNotification); }
     resized();
 }
 
 void BlessMiniAudioProcessorEditor::resized()
 {
     auto area = getLocalBounds();
-    shapeSelectBtn.setVisible (! isMiniMode && currentMode == 0);
-    clearDrawBtn.setVisible   (! isMiniMode && currentMode == 0 && currentShapeIndex == 5);
-    chibiModeBtn.setVisible   (! isMiniMode && currentMode == 1);
-    turretControlBtn.setVisible (! isMiniMode && currentMode == 2);
+    shapeSelectBtn.setVisible      (! isMiniMode && lastObservedMode == 0);
+    clearDrawBtn.setVisible        (! isMiniMode && lastObservedMode == 0 && currentShapeIndex == 5);
+    singularityColorBtn.setVisible (! isMiniMode && lastObservedMode == 1);
+    turretControlBtn.setVisible    (! isMiniMode && lastObservedMode == 2);
 
-    bool showWallControls = (! isMiniMode && currentMode == 3);
-    wallTextEditor.setVisible (showWallControls); colorWhiteBtn.setVisible (showWallControls);
-    colorRedBtn.setVisible (showWallControls); clearWallBtn.setVisible (showWallControls);
+    bool showWall = (! isMiniMode && lastObservedMode == 3);
+    wallTextEditor.setVisible (showWall); colorWhiteBtn.setVisible (showWall);
+    colorRedBtn.setVisible (showWall); clearWallBtn.setVisible (showWall);
+
+    bool showVidControls = (! isMiniMode && lastObservedMode == 4);
+    loadVideoBtn.setVisible (showVidControls); videoUrlEditor.setVisible (showVidControls);
+    loadUrlBtn.setVisible (showVidControls); muteVideoBtn.setVisible (showVidControls);
+    videoPlayer.setVisible (lastObservedMode == 4 && isVideoLoaded);
 
     if (isMiniMode)
     {
@@ -431,6 +545,8 @@ void BlessMiniAudioProcessorEditor::resized()
         label1.setVisible (false); label2.setVisible (false); label3.setVisible (false); label4.setVisible (false);
         valLabel1.setVisible (false); valLabel2.setVisible (false); valLabel3.setVisible (false); valLabel4.setVisible (false);
         modeButton.setVisible (false); themeButton.setVisible (false); miniButton.setBounds (area.getWidth() - 52, 10, 42, 22);
+        if (lastObservedMode == 4 && isVideoLoaded)
+            videoPlayer.setBounds (getLocalBounds().reduced (6));
         return;
     }
 
@@ -440,28 +556,38 @@ void BlessMiniAudioProcessorEditor::resized()
     modeButton.setVisible (true); themeButton.setVisible (true);
 
     auto topBar = area.removeFromTop (52).reduced (16, 11);
-    modeButton.setBounds (topBar.removeFromLeft (158));
+    modeButton.setBounds (topBar.removeFromLeft (152));
     topBar.removeFromLeft (6);
-    themeButton.setBounds (topBar.removeFromLeft (68));
-    miniButton.setBounds (topBar.removeFromRight (56));
+    themeButton.setBounds (topBar.removeFromLeft (64));
+    miniButton.setBounds (topBar.removeFromRight (52));
 
     auto subRow = area.removeFromTop (32).reduced (16, 4);
-    if (currentMode == 0)
+    if (lastObservedMode == 0)
     {
         shapeSelectBtn.setBounds (subRow.removeFromLeft (130));
         if (currentShapeIndex == 5) { subRow.removeFromLeft (8); clearDrawBtn.setBounds (subRow.removeFromLeft (105)); }
     }
-    else if (currentMode == 1) chibiModeBtn.setBounds (subRow.removeFromLeft (130));
-    else if (currentMode == 2) turretControlBtn.setBounds (subRow.removeFromLeft (130));
-    else if (currentMode == 3)
+    else if (lastObservedMode == 1) singularityColorBtn.setBounds (subRow.removeFromLeft (130));
+    else if (lastObservedMode == 2) turretControlBtn.setBounds (subRow.removeFromLeft (130));
+    else if (lastObservedMode == 3)
     {
         wallTextEditor.setBounds (subRow.removeFromLeft (220)); subRow.removeFromLeft (8);
         colorWhiteBtn.setBounds (subRow.removeFromLeft (68)); subRow.removeFromLeft (6);
         colorRedBtn.setBounds (subRow.removeFromLeft (60)); subRow.removeFromLeft (6);
         clearWallBtn.setBounds (subRow);
     }
+    else if (lastObservedMode == 4)
+    {
+        loadVideoBtn.setBounds (subRow.removeFromLeft (84)); subRow.removeFromLeft (6);
+        videoUrlEditor.setBounds (subRow.removeFromLeft (220)); subRow.removeFromLeft (6);
+        loadUrlBtn.setBounds (subRow.removeFromLeft (82)); subRow.removeFromLeft (6);
+        muteVideoBtn.setBounds (subRow);
+    }
 
     auto bottomDeck = area.removeFromBottom (114).reduced (16, 8);
+    if (lastObservedMode == 4 && isVideoLoaded)
+        videoPlayer.setBounds (area.reduced (14, 10));
+
     int colW = bottomDeck.getWidth() / 4;
     auto layoutCol = [&] (juce::Slider& s, juce::Label& l, juce::Label& vl) { auto col = bottomDeck.removeFromLeft (colW).reduced (4, 0); l.setBounds (col.removeFromBottom (16)); vl.setBounds (col.removeFromBottom (14)); s.setBounds (col); };
     layoutCol (knob1, label1, valLabel1); layoutCol (knob2, label2, valLabel2); layoutCol (knob3, label3, valLabel3); layoutCol (knob4, label4, valLabel4);
@@ -484,6 +610,37 @@ void BlessMiniAudioProcessorEditor::rebuildCachedBackdrop (int w, int h)
 
 void BlessMiniAudioProcessorEditor::timerCallback()
 {
+    // Sync with host automation for Mode & Sub-Mode
+    int hostMode = (int) audioProcessor.apvts.getRawParameterValue ("mode")->load (std::memory_order_relaxed);
+    if (hostMode != lastObservedMode)
+        syncModeUI (hostMode, true);
+
+    int hostSub = (int) audioProcessor.apvts.getRawParameterValue ("submode")->load (std::memory_order_relaxed);
+    if (hostSub != lastObservedSubMode)
+    {
+        lastObservedSubMode = hostSub;
+        if (lastObservedMode == 0) initGlassShape (hostSub % 6);
+        else if (lastObservedMode == 1)
+        {
+            singularityPalette = hostSub % 3;
+            const char* cNames[3] = { "Core: Solar", "Core: Theme", "Core: Crimson" };
+            singularityColorBtn.setButtonText (cNames[singularityPalette]);
+        }
+        else if (lastObservedMode == 2)
+        {
+            isManualTurret = (hostSub % 2) == 1;
+            turretControlBtn.setButtonText (isManualTurret ? "Guns: Manual" : "Guns: Auto");
+            turretControlBtn.setToggleState (isManualTurret, juce::dontSendNotification);
+        }
+        else if (lastObservedMode == 3)
+        {
+            wallColorMode = hostSub % 2;
+            colorWhiteBtn.setToggleState (wallColorMode == 0, juce::dontSendNotification);
+            colorRedBtn.setToggleState (wallColorMode == 1, juce::dontSendNotification);
+        }
+        resized();
+    }
+
     if (modeTransitionAnim < 1.0f) modeTransitionAnim = juce::jmin (1.0f, modeTransitionAnim + 0.085f);
     float vol = (float) knob1.getValue(), rev = (float) knob2.getValue(), pitch = (float) knob3.getValue(), modeSpec = (float) knob4.getValue();
     float targetPos[4] = { vol / 2.0f, rev, (pitch + 12.0f) / 24.0f, modeSpec };
@@ -500,7 +657,7 @@ void BlessMiniAudioProcessorEditor::timerCallback()
     float topH = isMiniMode ? 0.0f : 84.0f, botH = isMiniMode ? 0.0f : 114.0f;
     float visW = bounds.getWidth(), visH = bounds.getHeight() - topH - botH, cx = visW * 0.5f, cy = topH + visH * 0.5f;
 
-    if (currentMode == 0)
+    if (lastObservedMode == 0)
     {
         prismRotY += (0.022f + high * 0.07f) * pitchSpeed; prismRotX = 0.24f + std::sin (phase * 0.4f) * 0.18f;
         bool shatter = (lowDelta > 0.11f && low > 0.22f) || (highDelta > 0.13f && high > 0.28f);
@@ -523,47 +680,18 @@ void BlessMiniAudioProcessorEditor::timerCallback()
             sh.vrot = (sh.vrot - sh.rot * (springK * 1.3f)) * 0.83f; sh.rot += sh.vrot;
         }
     }
-    else if (currentMode == 1)
+    else if (lastObservedMode == 1)
     {
-        chibiThrowLeft *= 0.78f; chibiThrowRight *= 0.78f;
-        if (chibiActionMode == 0) { chibiBounce = chibiBounce * 0.76f + low * 0.30f; chibiDancePhase += (0.11f + (low + high) * 0.22f) * pitchSpeed; }
-        else if (chibiActionMode == 1) { chibiBounce *= 0.78f; }
-        else { chibiBounce = chibiBounce * 0.78f + low * 0.18f; chibiDancePhase += 0.065f; }
-
-        bool spawn = (lowDelta > 0.09f || highDelta > 0.09f || rng.nextFloat() < (0.17f + (low + high) * 0.32f));
-        if (spawn && stickers.size() < 24)
+        float spinBoost = (0.45f + modeSpec * 2.4f + high * 1.6f) * pitchSpeed;
+        singularitySpin += 0.035f * spinBoost;
+        for (auto& p : accretionDisk)
         {
-            ChibiSticker st; bool fromLeft = nextThrowLeft; nextThrowLeft = ! nextThrowLeft;
-            if (fromLeft) chibiThrowLeft = 1.0f; else chibiThrowRight = 1.0f;
-            float girlX = fromLeft ? (visW * 0.14f) : (visW * 0.86f), girlY = topH + visH * 0.72f;
-            st.x = girlX + (fromLeft ? 16.0f : -16.0f); st.y = girlY - 12.0f;
-            float targetX = cx + (rng.nextFloat() - 0.5f) * (visW * 0.44f), targetY = topH + visH * (0.20f + rng.nextFloat() * 0.44f);
-            st.vx = (targetX - st.x) * 0.044f; st.vy = (targetY - st.y) * 0.044f - 1.5f; st.size = 8.0f;
-            st.isBomb = (chibiActionMode == 2);
-            st.targetSize = (st.isBomb ? (24.0f + low * 16.0f) : (30.0f + low * 34.0f + rng.nextFloat() * 18.0f)) * (isMiniMode ? 0.52f : 1.0f);
-            st.rotation = (rng.nextFloat() - 0.5f) * 0.7f; st.rotSpeed = (rng.nextBool() ? 1.0f : -1.0f) * (0.025f + high * 0.06f) * pitchSpeed;
-            st.life = 0.0f; st.shapeType = rng.nextInt (7);
-            st.isGolden = (! st.isBomb) && (lowDelta > 0.16f || highDelta > 0.16f) && rng.nextFloat() < 0.35f;
-            float specBal = juce::jlimit (0.0f, 1.0f, high / (low + high + 0.001f));
-            st.colour = st.isBomb ? juce::Colour::fromRGB (255, 85, 45)
-                                  : (st.isGolden ? juce::Colour::fromRGB (255, 222, 110)
-                                                 : theme.accentPrimary.interpolatedWith (theme.accentSecondary, std::fmod (specBal + rng.nextFloat() * 0.5f, 1.0f)));
-            stickers.push_back (st);
+            p.angle += p.speed * spinBoost;
+            if (p.angle > juce::MathConstants<float>::twoPi)
+                p.angle -= juce::MathConstants<float>::twoPi;
         }
-        float decay = (chibiActionMode == 2) ? 0.028f : (0.020f * (1.25f - rev * 0.6f));
-        for (auto it = stickers.begin(); it != stickers.end();)
-        {
-            it->life += decay; it->x += it->vx; it->y += it->vy; it->vx *= 0.96f; it->vy = it->vy * 0.96f + 0.032f; it->rotation += it->rotSpeed; it->size += (it->targetSize - it->size) * 0.18f;
-            if (it->life >= 1.0f)
-            {
-                if (it->isBomb) chibiExplosions.push_back ({ it->x, it->y, 8.0f, (65.0f + low * 55.0f) * (isMiniMode ? 0.55f : 1.0f), 1.0f });
-                it = stickers.erase (it);
-            }
-            else ++it;
-        }
-        for (auto it = chibiExplosions.begin(); it != chibiExplosions.end();) { it->radius += (it->maxRadius - it->radius) * 0.20f; it->life -= 0.048f; if (it->life <= 0.0f) it = chibiExplosions.erase (it); else ++it; }
     }
-    else if (currentMode == 2)
+    else if (lastObservedMode == 2)
     {
         for (auto& rec : batteryRecoil) rec *= 0.76f;
         shakeTime = juce::jmax (0.0f, shakeTime - 0.072f);
@@ -646,7 +774,7 @@ void BlessMiniAudioProcessorEditor::timerCallback()
             it->life -= spDecay; if (it->life <= 0.0f) it = sparks.erase (it); else ++it;
         }
     }
-    else
+    else if (lastObservedMode == 3)
     {
         wallResetTimer += 1.0f / 45.0f;
         if (wallResetTimer >= 15.0f) { wallResetTimer = 0.0f; initBulletWall (wallTextEditor.getText()); debris.clear(); tracers.clear(); }
@@ -683,36 +811,18 @@ void BlessMiniAudioProcessorEditor::timerCallback()
         for (auto it = tracers.begin(); it != tracers.end();) { it->life -= 0.30f; if (it->life <= 0.0f) it = tracers.erase (it); else ++it; }
         for (auto it = debris.begin(); it != debris.end();) { it->x += it->vx; it->y += it->vy; it->vy += (it->kind == 2) ? 0.11f : 0.32f; it->rot += it->vrot; it->life -= (it->kind == 2) ? 0.075f : 0.034f; if (it->life <= 0.0f) it = debris.erase (it); else ++it; }
     }
+    else if (lastObservedMode == 4 && isVideoLoaded)
+    {
+        double spd = 0.4 + modeSpec * 1.6;
+        videoPlayer.setPlaySpeed (spd);
+        if (! videoPlayer.isPlaying() && videoPlayer.getVideoDuration() > 0.1)
+        {
+            videoPlayer.setPlayPosition (0.0);
+            videoPlayer.play();
+        }
+    }
+
     prevLow = low; prevHigh = high; repaint();
-}
-
-void BlessMiniAudioProcessorEditor::drawChibiGirl (juce::Graphics& g, float x, float y, float scale, bool facingRight, float throwAnim, float dancePh, int actionMode, bool pixelMode, float alpha)
-{
-    juce::Graphics::ScopedSaveState state (g);
-    float sway = (actionMode == 0) ? std::sin (dancePh) * 0.14f : 0.0f;
-    g.addTransform (juce::AffineTransform::rotation (sway, 0.0f, 24.0f).scaled ((facingRight ? 1.0f : -1.0f) * scale, scale).translated (x, y));
-
-    juce::Colour lineCol = theme.accentPrimary.withAlpha (alpha), fillDark = theme.bgBotRight.withAlpha (alpha), hairCol = theme.accentSecondary.withAlpha (alpha);
-    float hairSwing = (actionMode == 0) ? std::cos (dancePh * 2.0f) * 4.5f : 0.0f;
-
-    juce::Path twinL, twinR;
-    twinL.startNewSubPath (-14.0f, -24.0f); twinL.quadraticTo (-32.0f, -18.0f, -28.0f - throwAnim * 5.0f - hairSwing, 6.0f); twinL.quadraticTo (-18.0f, 2.0f, -15.0f, -14.0f); twinL.closeSubPath();
-    twinR.startNewSubPath (14.0f, -24.0f); twinR.quadraticTo (30.0f, -16.0f, 25.0f + throwAnim * 4.0f + hairSwing, 5.0f); twinR.quadraticTo (16.0f, 1.0f, 14.0f, -14.0f); twinR.closeSubPath();
-    g.setColour (hairCol); g.fillPath (twinL); g.fillPath (twinR); g.setColour (lineCol); g.strokePath (twinL, juce::PathStrokeType (1.5f)); g.strokePath (twinR, juce::PathStrokeType (1.5f));
-
-    juce::Path body; body.startNewSubPath (-11.0f, 2.0f); body.lineTo (11.0f, 2.0f); body.lineTo (16.0f, 28.0f); body.lineTo (-16.0f, 28.0f); body.closeSubPath();
-    g.setColour (fillDark); g.fillPath (body); g.setColour (lineCol); g.strokePath (body, juce::PathStrokeType (1.6f));
-
-    float armDance = (actionMode == 0) ? std::sin (dancePh * 2.0f) * 0.45f : 0.0f;
-    { juce::Graphics::ScopedSaveState arm (g); g.addTransform (juce::AffineTransform::rotation (-0.35f - throwAnim * 0.95f - armDance, 9.0f, 6.0f)); g.setColour (lineCol); g.fillRoundedRectangle (8.0f, 3.0f, 17.0f, 5.5f, 2.5f); }
-    g.setColour (fillDark); g.fillEllipse (-18.0f, -34.0f, 36.0f, 35.0f); g.setColour (lineCol); g.drawEllipse (-18.0f, -34.0f, 36.0f, 35.0f, 1.7f);
-
-    juce::Path bangs; bangs.startNewSubPath (-18.0f, -18.0f); bangs.quadraticTo (-16.0f, -35.0f, 0.0f, -35.0f); bangs.quadraticTo (16.0f, -35.0f, 18.0f, -18.0f);
-    bangs.lineTo (9.0f, -24.0f); bangs.lineTo (3.0f, -17.0f); bangs.lineTo (-3.0f, -24.0f); bangs.lineTo (-10.0f, -17.0f); bangs.closeSubPath();
-    g.setColour (hairCol); g.fillPath (bangs); g.setColour (lineCol); g.strokePath (bangs, juce::PathStrokeType (1.4f));
-
-    if (pixelMode) { g.setColour (lineCol); g.fillRect (-10.0f, -17.0f, 9.0f, 5.0f); g.fillRect (3.0f, -17.0f, 9.0f, 5.0f); g.drawLine (-1.0f, -15.0f, 3.0f, -15.0f, 1.5f); }
-    else { g.setColour (lineCol); g.fillEllipse (-10.0f, -18.0f, 6.0f, 8.0f); g.fillEllipse (5.0f, -18.0f, 6.0f, 8.0f); g.setColour (fillDark); g.fillEllipse (-8.5f, -16.5f, 2.5f, 2.5f); g.fillEllipse (6.5f, -16.5f, 2.5f, 2.5f); g.setColour (lineCol); g.drawLine (-2.0f, -7.0f, 0.0f, -5.5f, 1.2f); g.drawLine (0.0f, -5.5f, 2.0f, -7.0f, 1.2f); }
 }
 
 void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
@@ -734,7 +844,7 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
 
     float ease = 1.0f - std::pow (1.0f - modeTransitionAnim, 3.0f), scale = (isMiniMode ? 0.52f : 1.0f) * (0.82f + 0.18f * ease);
 
-    if (currentMode == 0)
+    if (lastObservedMode == 0)
     {
         if (currentShapeIndex == 5 && shards.empty() && ! isMiniMode)
         {
@@ -789,45 +899,82 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
             g.setColour (theme.accentPrimary.withAlpha (juce::jlimit (0.15f, 0.95f, ps.bright * 1.1f * ease))); g.strokePath (tri, juce::PathStrokeType (1.1f + modeSpec * 0.6f));
         }
     }
-    else if (currentMode == 1)
+    else if (lastObservedMode == 1)
     {
-        bool pixelMode = modeSpec > 0.45f;
-        if (pixelMode) { g.setColour (theme.accentPrimary.withAlpha ((modeSpec - 0.45f) * 0.16f * ease)); for (float gx = 0.0f; gx < w; gx += 18.0f) g.drawVerticalLine ((int) gx, topH, topH + visH); for (float gy = topH; gy < topH + visH; gy += 18.0f) g.drawHorizontalLine ((int) gy, 0.0f, w); }
-        float bounceY = chibiBounce * 18.0f * scale;
-        drawChibiGirl (g, w * 0.14f, topH + visH * 0.74f - bounceY, scale * 1.15f, true, chibiThrowLeft, chibiDancePhase, chibiActionMode, pixelMode, ease);
-        drawChibiGirl (g, w * 0.86f, topH + visH * 0.74f - bounceY * 0.85f, scale * 1.15f, false, chibiThrowRight, chibiDancePhase + 1.1f, chibiActionMode, pixelMode, ease);
+        // II. Singularity (Black Hole Saturation with Accretion Disk & Relativistic Jet)
+        juce::Colour coreGlow = (singularityPalette == 0) ? juce::Colour::fromRGB (255, 165, 45)
+                              : (singularityPalette == 2 ? juce::Colour::fromRGB (255, 38, 78) : theme.accentPrimary);
+        juce::Colour outerGlow = (singularityPalette == 0) ? juce::Colour::fromRGB (255, 72, 18)
+                               : (singularityPalette == 2 ? juce::Colour::fromRGB (145, 15, 55) : theme.accentSecondary);
 
-        for (const auto& ex : chibiExplosions)
+        float bhR = (38.0f + low * 16.0f) * scale;
+        float haloR = bhR * (2.6f + modeSpec * 1.5f + high * 0.6f);
+
+        // Relativistic vertical jet on high saturation (> 65%)
+        if (modeSpec > 0.65f)
         {
-            juce::ColourGradient blast (theme.accentPrimary.withAlpha (ex.life * 0.75f * ease), ex.x, ex.y, juce::Colour::fromRGB (255, 50, 30).withAlpha (0.0f), ex.x + ex.radius, ex.y + ex.radius, true);
-            g.setGradientFill (blast); g.fillEllipse (ex.x - ex.radius, ex.y - ex.radius, ex.radius * 2.0f, ex.radius * 2.0f);
-            g.setColour (theme.accentPrimary.withAlpha (ex.life * 0.85f * ease)); g.drawEllipse (ex.x - ex.radius, ex.y - ex.radius, ex.radius * 2.0f, ex.radius * 2.0f, 2.0f);
+            float jetStrength = (modeSpec - 0.65f) / 0.35f;
+            float jetW = (8.0f + jetStrength * 18.0f + low * 10.0f) * scale;
+            float jetH = (120.0f + jetStrength * 95.0f) * scale;
+            juce::ColourGradient jetGrad (coreGlow.withAlpha (jetStrength * 0.55f * ease), cx, cy, juce::Colours::transparentBlack, cx, cy - jetH, false);
+            g.setGradientFill (jetGrad); g.fillEllipse (cx - jetW * 0.5f, cy - jetH, jetW, jetH * 2.0f);
         }
 
-        for (const auto& st : stickers)
-        {
-            float a = (st.isBomb ? 1.0f : std::sin (st.life * juce::MathConstants<float>::pi)) * ease;
-            juce::Colour col = st.colour.withAlpha (a), glow = st.colour.withAlpha (a * (st.isGolden ? 0.42f : 0.25f));
-            juce::Graphics::ScopedSaveState state (g); g.addTransform (juce::AffineTransform::rotation (st.rotation, st.x, st.y));
-            float r = st.size * 0.5f, strokeW = (pixelMode ? 2.6f : 1.8f) + (st.isGolden ? 0.8f : 0.0f);
+        // Gravitational lensing outer halo
+        juce::ColourGradient lens (coreGlow.withAlpha ((0.38f + modeSpec * 0.42f) * ease), cx, cy, juce::Colours::transparentBlack, cx + haloR, cy + haloR, true);
+        lens.addColour (0.45, outerGlow.withAlpha ((0.28f + modeSpec * 0.30f) * ease));
+        g.setGradientFill (lens); g.fillEllipse (cx - haloR, cy - haloR, haloR * 2.0f, haloR * 2.0f);
 
-            if (st.isBomb)
+        // Back half of accretion disk
+        float tiltAngle = -0.24f + std::sin (singularitySpin * 0.3f) * 0.06f;
+        {
+            juce::Graphics::ScopedSaveState diskState (g);
+            g.addTransform (juce::AffineTransform::rotation (tiltAngle, cx, cy));
+            for (const auto& p : accretionDisk)
             {
-                g.setColour (theme.bgBotRight.withAlpha (a)); g.fillEllipse (st.x - r, st.y - r, r * 2.0f, r * 2.0f);
-                g.setColour (theme.accentPrimary.withAlpha (a * 0.9f)); g.drawEllipse (st.x - r, st.y - r, r * 2.0f, r * 2.0f, 1.8f);
-                g.drawLine (st.x, st.y - r, st.x + r * 0.45f, st.y - r * 1.45f, 1.8f);
-                g.setColour (juce::Colour::fromRGB (255, 190, 50).withAlpha (a)); g.fillEllipse (st.x + r * 0.32f, st.y - r * 1.6f, 5.0f, 5.0f);
-                continue;
+                if (std::sin (p.angle) >= 0.0f) continue;
+                float rx = p.radius * (1.28f + modeSpec * 0.25f) * scale;
+                float ry = p.radius * 0.30f * scale;
+                float px = cx + std::cos (p.angle) * rx;
+                float py = cy + std::sin (p.angle) * ry;
+                auto col = outerGlow.interpolatedWith (coreGlow, p.heat).withAlpha ((0.35f + p.heat * 0.55f) * ease);
+                g.setColour (col);
+                g.fillEllipse (px - p.size * scale, py - p.size * 0.65f * scale, p.size * 2.0f * scale, p.size * 1.3f * scale);
             }
-            if (st.isGolden) { g.setColour (juce::Colour::fromRGB (255, 245, 190).withAlpha (a * 0.55f)); g.drawEllipse (st.x - r * 1.18f, st.y - r * 1.18f, r * 2.36f, r * 2.36f, 1.2f); }
-            if (st.shapeType == 0) { juce::Path dog; dog.addEllipse (st.x - r * 0.65f, st.y - r * 0.55f, r * 1.3f, r * 1.15f); g.setColour (glow); g.fillPath (dog); g.setColour (col); g.strokePath (dog, juce::PathStrokeType (strokeW)); }
-            else if (st.shapeType == 1) { juce::Path cat; cat.startNewSubPath (st.x - r * 0.72f, st.y - r * 0.25f); cat.lineTo (st.x - r * 0.78f, st.y - r * 0.92f); cat.lineTo (st.x - r * 0.26f, st.y - r * 0.55f); cat.lineTo (st.x + r * 0.26f, st.y - r * 0.55f); cat.lineTo (st.x + r * 0.78f, st.y - r * 0.92f); cat.lineTo (st.x + r * 0.72f, st.y - r * 0.25f); cat.quadraticTo (st.x + r * 0.85f, st.y + r * 0.55f, st.x, st.y + r * 0.65f); cat.quadraticTo (st.x - r * 0.85f, st.y + r * 0.55f, st.x - r * 0.72f, st.y - r * 0.25f); cat.closeSubPath(); g.setColour (glow); g.fillPath (cat); g.setColour (col); g.strokePath (cat, juce::PathStrokeType (strokeW)); }
-            else if (st.shapeType == 2) { juce::Path star; star.addStar ({ st.x, st.y }, 5, r * 0.38f, r, 0.0f); g.setColour (glow); g.fillPath (star); g.setColour (col); g.strokePath (star, juce::PathStrokeType (strokeW)); }
-            else if (st.shapeType == 3) { juce::Path heart; for (int i = 0; i <= 24; ++i) { float t = ((float) i / 24.0f) * juce::MathConstants<float>::twoPi, px = st.x + (16.0f * std::pow (std::sin (t), 3.0f) / 17.0f) * r, py = st.y - ((13.0f * std::cos (t) - 5.0f * std::cos (2.0f * t) - 2.0f * std::cos (3.0f * t) - std::cos (4.0f * t)) / 17.0f) * r; if (i == 0) heart.startNewSubPath (px, py); else heart.lineTo (px, py); } heart.closeSubPath(); g.setColour (glow); g.fillPath (heart); g.setColour (col); g.strokePath (heart, juce::PathStrokeType (strokeW)); }
-            else { juce::Path bolt; bolt.startNewSubPath (st.x + r * 0.15f, st.y - r); bolt.lineTo (st.x - r * 0.45f, st.y + r * 0.05f); bolt.lineTo (st.x + r * 0.05f, st.y + r * 0.05f); bolt.lineTo (st.x - r * 0.20f, st.y + r); bolt.lineTo (st.x + r * 0.45f, st.y - r * 0.08f); bolt.lineTo (st.x - r * 0.05f, st.y - r * 0.08f); bolt.closeSubPath(); g.setColour (glow); g.fillPath (bolt); g.setColour (col); g.strokePath (bolt, juce::PathStrokeType (strokeW)); }
+        }
+
+        // Event horizon black core + photon ring
+        g.setColour (juce::Colours::black);
+        g.fillEllipse (cx - bhR, cy - bhR, bhR * 2.0f, bhR * 2.0f);
+        g.setColour (coreGlow.interpolatedWith (juce::Colours::white, 0.45f).withAlpha ((0.75f + high * 0.25f) * ease));
+        g.drawEllipse (cx - bhR, cy - bhR, bhR * 2.0f, bhR * 2.0f, 2.0f + modeSpec * 1.4f);
+
+        // Front half of accretion disk
+        {
+            juce::Graphics::ScopedSaveState diskState (g);
+            g.addTransform (juce::AffineTransform::rotation (tiltAngle, cx, cy));
+            for (const auto& p : accretionDisk)
+            {
+                if (std::sin (p.angle) < 0.0f) continue;
+                float rx = p.radius * (1.28f + modeSpec * 0.25f) * scale;
+                float ry = p.radius * 0.30f * scale;
+                float px = cx + std::cos (p.angle) * rx;
+                float py = cy + std::sin (p.angle) * ry;
+                auto col = coreGlow.interpolatedWith (juce::Colours::white, p.heat * 0.45f).withAlpha ((0.55f + p.heat * 0.45f) * ease);
+                g.setColour (col);
+                g.fillEllipse (px - p.size * scale, py - p.size * 0.65f * scale, p.size * 2.2f * scale, p.size * 1.4f * scale);
+            }
+        }
+
+        if (! isMiniMode)
+        {
+            const char* stage = (modeSpec < 0.38f) ? "WARM" : (modeSpec < 0.78f ? "HOT" : "MELTING");
+            g.setFont (makeCalligraphy (13.0f, true));
+            g.setColour (coreGlow.withAlpha (0.9f));
+            g.drawText (stage, (int) (cx - 60), (int) (topH + visH - 30), 120, 20, juce::Justification::centred);
         }
     }
-    else if (currentMode == 2)
+    else if (lastObservedMode == 2)
     {
         juce::Graphics::ScopedSaveState shakeScope (g);
         if (shakeTime > 0.01f) { float mag = shakeTime * 6.5f * scale; g.addTransform (juce::AffineTransform::translation (std::sin (phase * 38.0f) * mag, std::cos (phase * 47.0f) * mag)); }
@@ -856,7 +1003,7 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
             float aw = 22.0f * scale, ah = 26.0f * scale; g.setColour (theme.bgBotRight); g.fillRoundedRectangle (gx - aw * 0.5f, gy - ah * 0.5f, aw, ah, 5.0f); g.setColour (theme.borderGlow); g.drawRoundedRectangle (gx - aw * 0.5f, gy - ah * 0.5f, aw, ah, 5.0f, 1.4f);
         }
     }
-    else
+    else if (lastObservedMode == 3)
     {
         float wallX = w * 0.025f, wallY = topH + visH * 0.03f, wallW = w * 0.95f, wallH = visH * 0.68f;
         juce::ColourGradient wallSlab (theme.bgMid1, wallX, wallY, theme.bgBotRight, wallX, wallY + wallH, false);
@@ -899,6 +1046,21 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
         g.setColour (theme.textPrimary); g.fillRoundedRectangle (gx - 5.5f * scale, gy + (-2.0f + uziRecoil * 10.0f) * scale, 11.0f * scale, 6.5f * scale, 2.0f);
         g.setColour (theme.bgBotRight); g.fillRect (gx - 7.5f * scale, gy + 20.0f * scale, 15.0f * scale, 26.0f * scale);
     }
+    else if (lastObservedMode == 4)
+    {
+        auto vidBox = juce::Rectangle<float> (14.0f, topH + 10.0f, w - 28.0f, visH - 20.0f);
+        g.setColour (theme.bgBotRight.withAlpha (0.85f));
+        g.fillRoundedRectangle (vidBox, 8.0f);
+        g.setColour (theme.borderGlow.withAlpha (0.45f + low * 0.45f));
+        g.drawRoundedRectangle (vidBox, 8.0f, 1.5f + low * 1.8f);
+
+        if (! isVideoLoaded)
+        {
+            g.setFont (makeCalligraphy (15.0f, false));
+            g.setColour (theme.textSecondary);
+            g.drawText (videoStatusText, vidBox.toNearestInt().reduced (16), juce::Justification::centred);
+        }
+    }
 
     if (! isMiniMode)
     {
@@ -913,13 +1075,33 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
         for (int i = 0; i < 4; ++i) { float bx = deckX + i * colW + 14.0f, bw = colW - 28.0f, by = h - botH + 4.0f; g.setColour (theme.accentPrimary.withAlpha (0.16f)); g.fillRoundedRectangle (bx, by, bw, 2.0f, 1.0f); g.setColour (theme.accentPrimary.withAlpha (0.88f)); g.fillRoundedRectangle (bx, by, juce::jlimit (0.0f, 1.0f, smoothKnobPos[i]) * bw, 2.0f, 1.0f); }
 
         juce::Path scope;
-        for (int i = 0; i < 32; ++i) { float s = audioProcessor.waveform[(i * 8) % BlessMiniAudioProcessor::scopeSize].load (std::memory_order_relaxed), px = 258.0f + ((float) i / 31.0f) * 86.0f, py = 26.0f + juce::jlimit (-12.0f, 12.0f, s * 22.0f); if (i == 0) scope.startNewSubPath (px, py); else scope.lineTo (px, py); }
+        for (int i = 0; i < 32; ++i) { float s = audioProcessor.waveform[(i * 8) % BlessMiniAudioProcessor::scopeSize].load (std::memory_order_relaxed), px = 248.0f + ((float) i / 31.0f) * 82.0f, py = 26.0f + juce::jlimit (-12.0f, 12.0f, s * 22.0f); if (i == 0) scope.startNewSubPath (px, py); else scope.lineTo (px, py); }
         g.setColour (theme.accentPrimary.withAlpha (0.86f)); g.strokePath (scope, juce::PathStrokeType (1.3f));
-        g.setFont (makeCalligraphy (19.0f, true)); g.setColour (theme.textPrimary); g.drawText ("blessmini", 348, 12, 98, 26, juce::Justification::centred);
+
+        // Dynamic Warm++ logo in Mode 1
+        juce::String titleText = "blessmini";
+        if (lastObservedMode == 1)
+        {
+            int plusCount = (int) (modeSpec * 6.0f);
+            for (int k = 0; k < plusCount; ++k) titleText += "+";
+        }
+        g.setFont (makeCalligraphy (18.0f, true)); g.setColour (theme.textPrimary); g.drawText (titleText, 334, 12, 114, 26, juce::Justification::centred);
     }
 
     if (modeTransitionAnim < 1.0f) { g.setColour (theme.accentPrimary.withAlpha ((1.0f - modeTransitionAnim) * 0.20f)); g.fillRect (0.0f, topH, w, visH); }
     g.setColour (theme.borderGlow.withAlpha (0.78f)); g.drawRect (getLocalBounds().toFloat().reduced (0.5f), 1.8f);
     float ro = 6.5f, rv[4][2] = { { ro, ro }, { w - ro, ro }, { ro, h - ro }, { w - ro, h - ro } };
     g.setColour (theme.accentPrimary); for (auto& pt : rv) g.fillEllipse (pt[0] - 2.0f, pt[1] - 2.0f, 4.0f, 4.0f);
+}
+
+void BlessMiniAudioProcessorEditor::paintOverChildren (juce::Graphics& g)
+{
+    if (lastObservedMode == 4 && isVideoLoaded && ! isMiniMode)
+    {
+        float vol = (float) knob1.getValue();
+        float low = juce::jlimit (0.0f, 1.5f, audioProcessor.lowEnergy.load() * 3.8f * (0.85f + vol * 0.55f));
+        auto vidBox = juce::Rectangle<float> (14.0f, 94.0f, (float) getWidth() - 28.0f, (float) getHeight() - 84.0f - 114.0f - 20.0f);
+        g.setColour (theme.accentPrimary.withAlpha (low * 0.55f));
+        g.drawRoundedRectangle (vidBox, 6.0f, 1.5f + low * 2.5f);
+    }
 }
