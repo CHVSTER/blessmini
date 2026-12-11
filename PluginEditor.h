@@ -39,7 +39,6 @@ public:
     ~BlessMiniAudioProcessorEditor() override;
 
     void paint (juce::Graphics&) override;
-    void paintOverChildren (juce::Graphics&) override;
     void resized() override;
 
     void mouseMove (const juce::MouseEvent& e) override;
@@ -55,10 +54,9 @@ private:
     void buildCustomDrawnShape();
     void initSingularity();
     void initBulletWall (const juce::String& text);
-    void loadVideoFromSource (const juce::String& source);
+    void loadMediaFromSource (const juce::String& source);
     void rebuildCachedBackdrop (int w, int h);
 
-    // Themes: 0 = Mono, 1 = Pastel, 2 = Neon, 3 = Cold
     int currentTheme = 0;
     UiThemePalette theme;
     juce::Image cachedBackdrop;
@@ -75,9 +73,9 @@ private:
     float prismRotY = 0.0f, prismRotX = 0.25f;
 
     // Mode 2: Singularity (Warm++ Black Hole Saturation)
-    struct AccretionParticle { float angle, radius, speed, size, heat, tilt; };
+    struct AccretionParticle { float angle, radius, speed, size, heat; };
     std::vector<AccretionParticle> accretionDisk;
-    int singularityPalette = 0; // 0: Solar Amber, 1: Theme Sync, 2: Void Crimson
+    int singularityPalette = 0;
     float singularitySpin = 0.0f;
 
     // Mode 3: Sky Clash
@@ -115,11 +113,11 @@ private:
     int shotCooldown = 0;
     float wallResetTimer = 0.0f;
 
-    // Mode 5: Video Deck (MP4 / URL)
-    juce::VideoComponent videoPlayer { true };
-    bool isVideoLoaded = false;
-    juce::String videoStatusText { "Load MP4 or paste YouTube / Video URL" };
+    // Mode 5: Safe Media Deck (Image / Poster / YouTube Launcher)
+    juce::Image loadedMediaImage;
+    juce::String mediaStatusText { "Load Image (PNG/JPG/GIF) or paste YouTube / Video URL" };
     std::unique_ptr<juce::FileChooser> fileChooser;
+    int mediaAnimStyle = 0; // 0: Pulse Zoom, 1: Vinyl Spin, 2: Glitch Shake
 
     BlessMiniAudioProcessor& audioProcessor;
     MonochromeCalligraphyLookAndFeel monoLnf;
@@ -136,14 +134,13 @@ private:
     juce::Label valLabel1, valLabel2, valLabel3, valLabel4;
     juce::TextButton modeButton, themeButton, miniButton;
 
-    // Sub-controls per mode
     juce::TextButton shapeSelectBtn, clearDrawBtn;
     juce::TextButton singularityColorBtn;
     juce::TextButton turretControlBtn;
     juce::TextEditor wallTextEditor;
     juce::TextButton colorWhiteBtn, colorRedBtn, clearWallBtn;
-    juce::TextButton loadVideoBtn, loadUrlBtn, muteVideoBtn;
-    juce::TextEditor videoUrlEditor;
+    juce::TextButton loadMediaBtn, openUrlBtn, mediaMotionBtn;
+    juce::TextEditor mediaUrlEditor;
 
     using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
     std::unique_ptr<SliderAttachment> att1, att2, att3, att4;
