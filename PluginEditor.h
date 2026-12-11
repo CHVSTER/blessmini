@@ -23,7 +23,7 @@ struct UiThemePalette
     juce::Colour accentPrimary, accentSecondary, textPrimary, textSecondary, borderGlow;
 };
 
-class DetailedHardwareLookAndFeel : public juce::LookAndFeel_V4
+class LiquidGlassHelveticaLookAndFeel : public juce::LookAndFeel_V4
 {
 public:
     UiThemePalette palette;
@@ -31,6 +31,22 @@ public:
                            float sliderPos, float rotaryStartAngle, float rotaryEndAngle, juce::Slider&) override;
     void drawButtonBackground (juce::Graphics& g, juce::Button& button, const juce::Colour&,
                                bool shouldDrawButtonAsHighlighted, bool shouldDrawButtonAsDown) override;
+};
+
+class AutomatableKnob : public juce::Slider
+{
+public:
+    std::function<void (juce::Point<int>)> onRightClick;
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        if (e.mods.isRightButtonDown() || e.mods.isPopupMenu())
+        {
+            if (onRightClick)
+                onRightClick (e.getScreenPosition());
+            return;
+        }
+        juce::Slider::mouseDown (e);
+    }
 };
 
 class BlessMiniAudioProcessorEditor : public juce::AudioProcessorEditor, private juce::Timer
@@ -48,16 +64,19 @@ public:
 
 private:
     void timerCallback() override;
+    void showKnobAutomationMenu (const juce::String& paramID, const juce::String& displayName, float defaultVal);
     void applyTheme (int themeIdx);
     void syncModeUI (int newMode, bool resetParticles);
     void initGlassShape (int shapeIdx);
     void buildCustomDrawnShape();
     void initSingularity();
-    void initBulletWall (const juce::String& text);
-    void loadVideoFile (const juce::File& file);
-    void rebuildTexturedChassis (int w, int h);
+    void initFloralLetters (const juce::String& text);
+    void initCrackedGlass();
+    void rebuildLiquidGlassChassis (int w, int h);
 
-    void drawHexBolt (juce::Graphics& g, float cx, float cy, float r);
+    void drawLiquidGlassText (juce::Graphics& g, const juce::String& text, juce::Rectangle<float> bounds,
+                              juce::Font font, juce::Justification just, float glowAlpha = 0.35f);
+    void drawLiquidDropletBolt (juce::Graphics& g, float cx, float cy, float r);
     void drawPhoneEnvironmentIcon (juce::Graphics& g, int fxIdx, juce::Rectangle<float> box, bool active);
 
     int currentTheme = 0;
@@ -67,7 +86,6 @@ private:
     juce::Image cachedChassis;
     int cachedW = 0, cachedH = 0, cachedTheme = -1;
 
-    // Ambient floating dust motes across all modes
     struct AmbientMote { float x, y, vx, vy, size, phase; };
     std::vector<AmbientMote> ambientMotes;
 
@@ -81,47 +99,59 @@ private:
     int currentShapeIndex = 0;
     float prismRotY = 0.0f, prismRotX = 0.25f;
 
-    // Mode 2: Singularity (Detailed Black Hole + Soft Saturation)
+    // Mode 2: Singularity
     struct VortexParticle { float angle, radius, baseSpeed, size, heat, trailLen; int layer; };
     std::vector<VortexParticle> vortexParticles;
     int singularityPalette = 0;
     float singularitySpin = 0.0f;
 
-    // Mode 3: Pocket Phone (6 Interactive Image Buttons)
-    int phoneEffectIndex = 0; // 0: Walkie, 1: Underwater, 2: Vinyl, 3: Soft Walls, 4: Rain, 5: Open Air
+    // Mode 3: Pocket Phone
+    int phoneEffectIndex = 0;
     std::array<juce::Rectangle<float>, 6> phoneBtnRects {};
     std::array<float, 6> phoneBtnHoverAnim { 0, 0, 0, 0, 0, 0 };
-    struct RainDrop { float x, y, len, speed; };
+    struct RainDrop { float x, y, len, speed, ripple; };
     std::vector<RainDrop> phoneRainDrops;
 
-    // Mode 4: Uzi Wall
-    struct BulletHoleTarget
+    // Mode 4: Floral Bloom
+    struct FloralLetterNode
     {
-        float normX, normY, radius, seed;
-        bool shot;
-        float flash;
-        std::array<float, 5> crackAngles;
-        std::array<float, 5> crackLengths;
+        float normX, normY;
+        float bloomProgress;
+        float targetBloom;
+        float petalAngle;
+        float size;
+        float leafAngleL, leafAngleR;
+        int flowerVariant;
     };
-    struct Debris { float x, y, vx, vy, rot, vrot, size, life; int kind; juce::Colour col; };
-    struct BulletTracer { float x1, y1, x2, y2, life; };
-    std::vector<BulletHoleTarget> bulletTargets;
-    std::vector<Debris> debris;
-    std::vector<BulletTracer> tracers;
-    int wallColorMode = 0;
-    float uziRecoil = 0.0f, uziAimX = 0.5f, uziAimY = 0.5f, muzzleFlash = 0.0f;
-    int shotCooldown = 0;
-    float wallResetTimer = 0.0f;
+    struct MeadowGrassBlade { float x, height, swayPhase, thickness; int shade; };
+    struct FloatingPetal { float x, y, vx, vy, rot, vrot, size, life; int kind; };
+    std::vector<FloralLetterNode> floralNodes;
+    std::vector<MeadowGrassBlade> grassBlades;
+    std::vector<FloatingPetal> floatingPetals;
+    int bloomColorMode = 0;
+    float bloomResetTimer = 0.0f;
 
-    // Mode 5: DirectShow Video Deck
-    std::unique_ptr<juce::VideoComponent> videoPlayer;
-    bool isVideoLoaded = false;
-    juce::File currentVideoFile;
-    juce::String videoStatusText { "Select any video file (.mp4, .avi, .wmv, .mov)" };
-    std::unique_ptr<juce::FileChooser> fileChooser;
+    // Mode 5: Cracked Glass & Flowing Water
+    struct GlassCrackBranch
+    {
+        std::vector<juce::Point<float>> points;
+        float revealProgress;
+        float targetReveal;
+        float width;
+        bool leaksWater;
+    };
+    struct WaterStreamDrop
+    {
+        float x, y, vy, radius, trailLen, alpha;
+    };
+    std::vector<GlassCrackBranch> glassCracks;
+    std::vector<WaterStreamDrop> waterStreams;
+    float waterPoolLevel = 0.06f;
+    float waterWavePhase = 0.0f;
+    float crackSpawnCooldown = 0.0f;
 
     BlessMiniAudioProcessor& audioProcessor;
-    DetailedHardwareLookAndFeel hardwareLnf;
+    LiquidGlassHelveticaLookAndFeel liquidLnf;
     juce::Random rng;
 
     float phase = 0.0f, prevLow = 0.0f, prevHigh = 0.0f;
@@ -131,19 +161,18 @@ private:
     float modeTransitionAnim = 1.0f;
     std::array<float, 2> smoothKnobPos { 0.5f, 0.45f };
 
-    // Only 2 Big Detailed Knobs (Output & Mode FX)
-    juce::Slider knobVol, knobFx;
+    AutomatableKnob knobVol, knobFx;
     juce::Label labelVol, labelFx;
     juce::Label valLabelVol, valLabelFx;
 
     juce::TextButton modeButton, miniButton;
-    std::array<juce::Rectangle<float>, 4> themeSwatchRects {};
+    std::array<juce::Rectangle<float>, 3> themeSwatchRects {};
 
     juce::TextButton shapeSelectBtn, clearDrawBtn;
     juce::TextButton singularityColorBtn;
-    juce::TextEditor wallTextEditor;
-    juce::TextButton colorWhiteBtn, colorRedBtn, clearWallBtn;
-    juce::TextButton loadVideoBtn, playPauseVideoBtn, externalPlayerBtn;
+    juce::TextEditor bloomTextEditor;
+    juce::TextButton bloomWhiteBtn, bloomPinkBtn, bloomBlueBtn, rebloomBtn;
+    juce::TextButton repairGlassBtn;
 
     using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
     std::unique_ptr<SliderAttachment> attVol, attFx;
