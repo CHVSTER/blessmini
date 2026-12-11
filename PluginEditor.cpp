@@ -8,18 +8,31 @@ static juce::Font makeHelveticaGlass (float size, bool bold)
     return juce::Font (juce::FontOptions ("Helvetica", size, bold ? juce::Font::bold : juce::Font::plain));
 }
 
-// 3 Curated Themes: 0 = Monochrome Black & White (Primary), 1 = Gradient Rose Pink, 2 = Gradient Deep Blue
+// 6 Curated Gradient Palettes:
+// 0 = Black & White (Primary), 1 = Rose Pink, 2 = Deep Blue, 3 = Violet Aurora, 4 = Crimson Sunset, 5 = Silver Ice
 static UiThemePalette getPaletteForTheme (int idx)
 {
-    if (idx == 1) // Gradient Rose Pink
-        return { juce::Colour::fromRGB (46, 20, 36), juce::Colour::fromRGB (82, 34, 62), juce::Colour::fromRGB (32, 14, 26), juce::Colour::fromRGB (16, 7, 14),
-                 juce::Colour::fromRGB (255, 145, 202), juce::Colour::fromRGB (255, 205, 232), juce::Colour::fromRGB (255, 244, 250), juce::Colour::fromRGB (232, 185, 210), juce::Colour::fromRGB (255, 165, 214) };
-    if (idx == 2) // Gradient Deep Blue
-        return { juce::Colour::fromRGB (14, 28, 56), juce::Colour::fromRGB (26, 54, 104), juce::Colour::fromRGB (10, 20, 42), juce::Colour::fromRGB (5, 10, 24),
-                 juce::Colour::fromRGB (115, 195, 255), juce::Colour::fromRGB (195, 232, 255), juce::Colour::fromRGB (238, 248, 255), juce::Colour::fromRGB (170, 206, 242), juce::Colour::fromRGB (135, 208, 255) };
-    // 0: Primary Black & White Liquid Glass
-    return { juce::Colour::fromRGB (26, 26, 30), juce::Colour::fromRGB (44, 44, 50), juce::Colour::fromRGB (16, 16, 19), juce::Colour::fromRGB (8, 8, 10),
-             juce::Colours::white, juce::Colour::fromRGB (195, 198, 206), juce::Colour::fromRGB (250, 250, 254), juce::Colour::fromRGB (185, 188, 196), juce::Colours::white };
+    switch (idx % 6)
+    {
+        case 1: // Gradient Rose Pink
+            return { juce::Colour::fromRGB (46, 20, 36), juce::Colour::fromRGB (82, 34, 62), juce::Colour::fromRGB (32, 14, 26), juce::Colour::fromRGB (16, 7, 14),
+                     juce::Colour::fromRGB (255, 145, 202), juce::Colour::fromRGB (255, 205, 232), juce::Colour::fromRGB (255, 244, 250), juce::Colour::fromRGB (232, 185, 210), juce::Colour::fromRGB (255, 165, 214) };
+        case 2: // Gradient Deep Blue
+            return { juce::Colour::fromRGB (14, 28, 56), juce::Colour::fromRGB (26, 54, 104), juce::Colour::fromRGB (10, 20, 42), juce::Colour::fromRGB (5, 10, 24),
+                     juce::Colour::fromRGB (115, 195, 255), juce::Colour::fromRGB (195, 232, 255), juce::Colour::fromRGB (238, 248, 255), juce::Colour::fromRGB (170, 206, 242), juce::Colour::fromRGB (135, 208, 255) };
+        case 3: // Gradient Violet Aurora
+            return { juce::Colour::fromRGB (34, 18, 58), juce::Colour::fromRGB (64, 32, 108), juce::Colour::fromRGB (24, 12, 42), juce::Colour::fromRGB (12, 6, 22),
+                     juce::Colour::fromRGB (196, 145, 255), juce::Colour::fromRGB (232, 204, 255), juce::Colour::fromRGB (248, 242, 255), juce::Colour::fromRGB (204, 180, 238), juce::Colour::fromRGB (208, 165, 255) };
+        case 4: // Gradient Crimson Sunset
+            return { juce::Colour::fromRGB (52, 16, 24), juce::Colour::fromRGB (92, 26, 40), juce::Colour::fromRGB (36, 10, 16), juce::Colour::fromRGB (18, 5, 8),
+                     juce::Colour::fromRGB (255, 118, 142), juce::Colour::fromRGB (255, 190, 202), juce::Colour::fromRGB (255, 242, 245), juce::Colour::fromRGB (235, 178, 190), juce::Colour::fromRGB (255, 138, 158) };
+        case 5: // Gradient Silver Ice
+            return { juce::Colour::fromRGB (22, 32, 42), juce::Colour::fromRGB (42, 58, 74), juce::Colour::fromRGB (15, 22, 30), juce::Colour::fromRGB (8, 12, 16),
+                     juce::Colour::fromRGB (178, 224, 246), juce::Colour::fromRGB (226, 245, 255), juce::Colour::fromRGB (244, 251, 255), juce::Colour::fromRGB (182, 208, 224), juce::Colour::fromRGB (195, 232, 250) };
+        default: // 0: Primary Black & White Liquid Glass
+            return { juce::Colour::fromRGB (26, 26, 30), juce::Colour::fromRGB (44, 44, 50), juce::Colour::fromRGB (16, 16, 19), juce::Colour::fromRGB (8, 8, 10),
+                     juce::Colours::white, juce::Colour::fromRGB (195, 198, 206), juce::Colour::fromRGB (250, 250, 254), juce::Colour::fromRGB (185, 188, 196), juce::Colours::white };
+    }
 }
 
 static UiThemePalette lerpPalette (const UiThemePalette& a, const UiThemePalette& b, float t)
@@ -128,6 +141,8 @@ void LiquidGlassHelveticaLookAndFeel::drawButtonBackground (juce::Graphics& g, j
 BlessMiniAudioProcessorEditor::BlessMiniAudioProcessorEditor (BlessMiniAudioProcessor& p) : AudioProcessorEditor (&p), audioProcessor (p)
 {
     setLookAndFeel (&liquidLnf);
+    setResizable (true, true);
+    setResizeLimits (540, 600, 540, 600);
 
     auto initKnob = [this] (AutomatableKnob& s, juce::Label& l, juce::Label& vl, const juce::String& paramID, const juce::String& dispName, float defVal, bool isPct)
     {
@@ -166,7 +181,16 @@ BlessMiniAudioProcessorEditor::BlessMiniAudioProcessorEditor (BlessMiniAudioProc
         miniButton.setButtonText (isMiniMode ? "Full" : "Mini");
         modeTransitionAnim = 0.0f;
         cachedW = 0;
-        setSize (isMiniMode ? 230 : 540, isMiniMode ? 230 : 600);
+        if (isMiniMode)
+        {
+            setResizeLimits (170, 170, 760, 760);
+            setSize (250, 250);
+        }
+        else
+        {
+            setResizeLimits (540, 600, 540, 600);
+            setSize (540, 600);
+        }
     };
     addAndMakeVisible (miniButton);
 
@@ -181,7 +205,7 @@ BlessMiniAudioProcessorEditor::BlessMiniAudioProcessorEditor (BlessMiniAudioProc
 
     // Mode 2 controls
     singularityColorBtn.setButtonText ("Core: B&W");
-    singularityColorBtn.onClick = [this] { setAutomatableInt (audioProcessor.apvts, "submode", (singularityPalette + 1) % 3); };
+    singularityColorBtn.onClick = [this] { setAutomatableInt (audioProcessor.apvts, "submode", (singularityPalette + 1) % 4); };
     addChildComponent (singularityColorBtn);
 
     // Mode 4 (Floral Bloom) controls
@@ -217,7 +241,7 @@ BlessMiniAudioProcessorEditor::BlessMiniAudioProcessorEditor (BlessMiniAudioProc
     for (int i = 0; i < 65; ++i)
         grassBlades.push_back ({ (float) i / 64.0f, 22.0f + rng.nextFloat() * 38.0f, rng.nextFloat() * 6.28f, 1.6f + rng.nextFloat() * 1.4f, i % 3 });
 
-    currentTheme = audioProcessor.uiThemeIndex % 3;
+    currentTheme = audioProcessor.uiThemeIndex % numThemes;
     theme = prevThemePalette = getPaletteForTheme (currentTheme);
     liquidLnf.palette = theme;
     applyTheme (currentTheme);
@@ -279,7 +303,7 @@ void BlessMiniAudioProcessorEditor::showKnobAutomationMenu (const juce::String& 
 void BlessMiniAudioProcessorEditor::applyTheme (int themeIdx)
 {
     prevThemePalette = theme;
-    currentTheme = themeIdx % 3;
+    currentTheme = themeIdx % numThemes;
     audioProcessor.uiThemeIndex = currentTheme;
     themeFade = 0.0f;
 }
@@ -288,9 +312,9 @@ void BlessMiniAudioProcessorEditor::mouseDown (const juce::MouseEvent& e)
 {
     if (! isMiniMode)
     {
-        for (int i = 0; i < 3; ++i)
+        for (int i = 0; i < numThemes; ++i)
         {
-            if (themeSwatchRects[i].expanded (4.0f).contains (e.position))
+            if (themeSwatchRects[i].expanded (3.5f).contains (e.position))
             {
                 applyTheme (i);
                 return;
@@ -348,48 +372,114 @@ void BlessMiniAudioProcessorEditor::initCrackedGlass()
 {
     glassCracks.clear();
     waterStreams.clear();
-    waterPoolLevel = 0.05f;
+    crackImpactOrigins.clear();
+    waterPoolLevel = 0.04f;
     crackSpawnCooldown = 0.0f;
 
-    for (int b = 0; b < 9; ++b)
+    // Generate 3 to 5 randomized impact sites across the glass pane
+    int numImpacts = 3 + rng.nextInt (3);
+    for (int imp = 0; imp < numImpacts; ++imp)
     {
-        GlassCrackBranch br;
-        float sx = 0.14f + rng.nextFloat() * 0.72f;
-        float sy = 0.12f + rng.nextFloat() * 0.56f;
-        float angle = rng.nextFloat() * juce::MathConstants<float>::twoPi;
-        int steps = 6 + rng.nextInt (6);
-        br.points.push_back ({ sx, sy });
-        for (int s = 0; s < steps; ++s)
+        float ix = 0.12f + rng.nextFloat() * 0.76f;
+        float iy = 0.10f + rng.nextFloat() * 0.62f;
+        crackImpactOrigins.push_back ({ ix, iy });
+
+        float baseTrigger = (float) imp / (float) numImpacts * 0.65f;
+        int primaryRays = 4 + rng.nextInt (4);
+
+        for (int r = 0; r < primaryRays; ++r)
         {
-            angle += (rng.nextFloat() - 0.5f) * 0.85f;
-            float stepLen = 0.032f + rng.nextFloat() * 0.038f;
-            sx = juce::jlimit (0.04f, 0.96f, sx + std::cos (angle) * stepLen);
-            sy = juce::jlimit (0.05f, 0.88f, sy + std::sin (angle) * stepLen);
-            br.points.push_back ({ sx, sy });
+            float baseAng = ((float) r / (float) primaryRays) * juce::MathConstants<float>::twoPi + (rng.nextFloat() - 0.5f) * 0.65f;
+            float sx = ix, sy = iy;
+            float ang = baseAng;
+            int steps = 7 + rng.nextInt (6);
+
+            GlassCrackBranch primary;
+            primary.points.push_back ({ sx, sy });
+            primary.revealProgress   = (imp == 0 && r < 2) ? 0.30f : 0.0f;
+            primary.targetReveal     = (imp == 0 && r < 2) ? 0.75f : 0.0f;
+            primary.width            = 1.25f + rng.nextFloat() * 0.85f;
+            primary.triggerThreshold = baseTrigger + rng.nextFloat() * 0.25f;
+            primary.depthLevel       = 0;
+            primary.leaksWater       = (r % 2 == 0);
+
+            for (int s = 0; s < steps; ++s)
+            {
+                ang += (rng.nextFloat() - 0.5f) * 0.78f;
+                float stepLen = 0.022f + rng.nextFloat() * 0.032f;
+                sx = juce::jlimit (0.03f, 0.97f, sx + std::cos (ang) * stepLen);
+                sy = juce::jlimit (0.04f, 0.88f, sy + std::sin (ang) * stepLen);
+                primary.points.push_back ({ sx, sy });
+
+                // Fork secondary branches off vertices
+                if (s >= 2 && s < steps - 1 && rng.nextFloat() < 0.55f)
+                {
+                    GlassCrackBranch sec;
+                    float bx = sx, by = sy;
+                    float bAng = ang + (rng.nextBool() ? 1.0f : -1.0f) * (0.45f + rng.nextFloat() * 0.55f);
+                    int bSteps = 3 + rng.nextInt (4);
+                    sec.points.push_back ({ bx, by });
+                    sec.revealProgress   = 0.0f;
+                    sec.targetReveal     = 0.0f;
+                    sec.width            = 0.85f + rng.nextFloat() * 0.45f;
+                    sec.triggerThreshold = primary.triggerThreshold + 0.08f + rng.nextFloat() * 0.15f;
+                    sec.depthLevel       = 1;
+                    sec.leaksWater       = (rng.nextFloat() < 0.35f);
+
+                    for (int bs = 0; bs < bSteps; ++bs)
+                    {
+                        bAng += (rng.nextFloat() - 0.5f) * 0.65f;
+                        float bLen = 0.015f + rng.nextFloat() * 0.022f;
+                        bx = juce::jlimit (0.03f, 0.97f, bx + std::cos (bAng) * bLen);
+                        by = juce::jlimit (0.04f, 0.88f, by + std::sin (bAng) * bLen);
+                        sec.points.push_back ({ bx, by });
+
+                        // Micro-hairline stress fracture
+                        if (bs == 1 && rng.nextFloat() < 0.50f)
+                        {
+                            GlassCrackBranch micro;
+                            float mx = bx, my = by;
+                            float mAng = bAng + (rng.nextBool() ? 0.8f : -0.8f);
+                            micro.points.push_back ({ mx, my });
+                            micro.points.push_back ({ juce::jlimit (0.03f, 0.97f, mx + std::cos (mAng) * 0.018f),
+                                                      juce::jlimit (0.04f, 0.88f, my + std::sin (mAng) * 0.018f) });
+                            micro.revealProgress   = 0.0f;
+                            micro.targetReveal     = 0.0f;
+                            micro.width            = 0.55f;
+                            micro.triggerThreshold = sec.triggerThreshold + 0.06f;
+                            micro.depthLevel       = 2;
+                            micro.leaksWater       = false;
+                            glassCracks.push_back (micro);
+                        }
+                    }
+                    glassCracks.push_back (sec);
+                }
+            }
+            glassCracks.push_back (primary);
         }
-        br.revealProgress = (b == 0) ? 0.35f : 0.0f;
-        br.targetReveal   = (b == 0) ? 0.65f : 0.0f;
-        br.width          = 1.1f + rng.nextFloat() * 1.1f;
-        br.leaksWater     = (b % 2 == 0);
-        glassCracks.push_back (br);
     }
+
+    // Shuffle order so cracks appear organically across random locations
+    for (int i = (int) glassCracks.size() - 1; i > 0; --i)
+        std::swap (glassCracks[i], glassCracks[rng.nextInt (i + 1)]);
 }
 
 void BlessMiniAudioProcessorEditor::initSingularity()
 {
     vortexParticles.clear();
-    vortexParticles.reserve (260);
-    for (int i = 0; i < 260; ++i)
+    vortexParticles.reserve (280);
+    for (int i = 0; i < 280; ++i)
     {
-        float norm = (float) i / 260.0f;
+        float norm = (float) i / 280.0f;
         VortexParticle p;
-        p.angle     = rng.nextFloat() * juce::MathConstants<float>::twoPi;
-        p.radius    = 36.0f + norm * 172.0f + (rng.nextFloat() - 0.5f) * 10.0f;
-        p.baseSpeed = 0.022f + (1.0f - norm) * 0.082f + rng.nextFloat() * 0.015f;
-        p.layer     = (i % 3);
-        p.size      = (p.layer == 2) ? (1.4f + (1.0f - norm) * 2.1f) : (1.1f + (1.0f - norm) * 2.5f);
-        p.heat      = 1.0f - norm;
-        p.trailLen  = 0.14f + (1.0f - norm) * 0.38f;
+        p.angle       = rng.nextFloat() * juce::MathConstants<float>::twoPi;
+        p.radius      = 36.0f + norm * 172.0f + (rng.nextFloat() - 0.5f) * 10.0f;
+        p.baseSpeed   = 0.018f + (1.0f - norm) * 0.068f + rng.nextFloat() * 0.012f;
+        p.layer       = (i % 3);
+        p.size        = (p.layer == 2) ? (1.8f + (1.0f - norm) * 2.4f) : (1.5f + (1.0f - norm) * 2.8f);
+        p.heat        = 1.0f - norm;
+        p.trailLen    = 0.16f + (1.0f - norm) * 0.36f;
+        p.wobblePhase = rng.nextFloat() * juce::MathConstants<float>::twoPi;
         vortexParticles.push_back (p);
     }
 }
@@ -606,7 +696,8 @@ void BlessMiniAudioProcessorEditor::resized()
         knobVol.setVisible (false); knobFx.setVisible (false);
         labelVol.setVisible (false); labelFx.setVisible (false);
         valLabelVol.setVisible (false); valLabelFx.setVisible (false);
-        modeButton.setVisible (false); miniButton.setBounds (area.getWidth() - 52, 10, 42, 22);
+        modeButton.setVisible (false);
+        miniButton.setBounds (area.getWidth() - 50, 10, 40, 20);
         return;
     }
 
@@ -616,14 +707,14 @@ void BlessMiniAudioProcessorEditor::resized()
     modeButton.setVisible (true);
 
     auto topBar = area.removeFromTop (52).reduced (16, 11);
-    modeButton.setBounds (topBar.removeFromLeft (164));
+    modeButton.setBounds (topBar.removeFromLeft (158));
 
-    float swX = (float) modeButton.getRight() + 14.0f;
-    float swY = (float) topBar.getCentreY() - 7.0f;
-    for (int i = 0; i < 3; ++i)
-        themeSwatchRects[i] = { swX + i * 22.0f, swY, 14.0f, 14.0f };
+    float swX = (float) modeButton.getRight() + 10.0f;
+    float swY = (float) topBar.getCentreY() - 6.5f;
+    for (int i = 0; i < numThemes; ++i)
+        themeSwatchRects[i] = { swX + i * 19.0f, swY, 13.0f, 13.0f };
 
-    miniButton.setBounds (topBar.removeFromRight (52));
+    miniButton.setBounds (topBar.removeFromRight (50));
 
     auto subRow = area.removeFromTop (34).reduced (16, 4);
     if (lastObservedMode == 0)
@@ -747,7 +838,7 @@ void BlessMiniAudioProcessorEditor::drawPhoneEnvironmentIcon (juce::Graphics& g,
             wave.startNewSubPath (c.x - r * 0.9f, wy);
             wave.quadraticTo (c.x - r * 0.45f, wy - r * 0.35f, c.x, wy);
             wave.quadraticTo (c.x + r * 0.45f, wy + r * 0.35f, c.x + r * 0.9f, wy);
-            g.strokePath (wave, juce::PathStrokeType (1.5f));
+            g.strokePath (wave, juce::PathStrokeType (1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         }
         g.drawEllipse (c.x + r * 0.4f, c.y - r * 0.95f, 4.0f, 4.0f, 1.2f);
     }
@@ -779,7 +870,7 @@ void BlessMiniAudioProcessorEditor::drawPhoneEnvironmentIcon (juce::Graphics& g,
         juce::Path wind;
         wind.startNewSubPath (c.x - r * 0.95f, c.y + r * 0.45f);
         wind.quadraticTo (c.x, c.y + r * 0.15f, c.x + r * 0.95f, c.y + r * 0.55f);
-        g.strokePath (wind, juce::PathStrokeType (1.5f));
+        g.strokePath (wind, juce::PathStrokeType (1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     }
 }
 
@@ -811,8 +902,8 @@ void BlessMiniAudioProcessorEditor::timerCallback()
         if (lastObservedMode == 0) initGlassShape (hostSub % 6);
         else if (lastObservedMode == 1)
         {
-            singularityPalette = hostSub % 3;
-            const char* cNames[3] = { "Core: B&W", "Core: Rose", "Core: Blue" };
+            singularityPalette = hostSub % 4;
+            const char* cNames[4] = { "Core: B&W", "Core: Rose", "Core: Blue", "Core: Violet" };
             singularityColorBtn.setButtonText (cNames[singularityPalette]);
         }
         else if (lastObservedMode == 2)
@@ -881,18 +972,30 @@ void BlessMiniAudioProcessorEditor::timerCallback()
     }
     else if (lastObservedMode == 1)
     {
-        float spinBoost = 0.52f + modeSpec * 2.0f + smoothHigh * 1.25f;
-        float suctionPull = 0.32f + modeSpec * 1.35f + smoothLow * 1.50f;
-        singularitySpin += 0.019f * spinBoost;
+        // Smooth organic Lissajous gravitational glide for the black hole
+        bhDriftPhaseX += 0.011f + smoothLow * 0.015f;
+        bhDriftPhaseY += 0.0085f + smoothHigh * 0.012f;
+        float targetOffX = std::sin (bhDriftPhaseX) * 14.0f + std::cos (bhDriftPhaseX * 0.45f) * 6.0f;
+        float targetOffY = std::cos (bhDriftPhaseY) * 10.0f + std::sin (bhDriftPhaseY * 0.60f) * 5.0f;
+        bhOffsetX += (targetOffX - bhOffsetX) * 0.045f;
+        bhOffsetY += (targetOffY - bhOffsetY) * 0.045f;
+
+        float spinBoost = 0.48f + modeSpec * 1.75f + smoothHigh * 1.05f;
+        float suctionPull = 0.26f + modeSpec * 1.10f + smoothLow * 1.25f;
+        singularitySpin += 0.016f * spinBoost;
 
         for (auto& p : vortexParticles)
         {
-            float gravAccel = 1.0f + std::pow (1.0f - juce::jlimit (0.0f, 1.0f, (p.radius - 32.0f) / 170.0f), 2.0f) * 2.6f;
-            p.angle += p.baseSpeed * spinBoost * gravAccel * 0.52f;
+            float gravAccel = 1.0f + std::pow (1.0f - juce::jlimit (0.0f, 1.0f, (p.radius - 32.0f) / 170.0f), 1.8f) * 2.1f;
+            p.angle += p.baseSpeed * spinBoost * gravAccel * 0.48f;
             if (p.angle > juce::MathConstants<float>::twoPi) p.angle -= juce::MathConstants<float>::twoPi;
-            p.radius -= suctionPull * gravAccel * (0.26f + p.layer * 0.08f);
+            p.radius -= suctionPull * gravAccel * (0.22f + p.layer * 0.07f);
             p.heat = juce::jlimit (0.0f, 1.0f, 1.0f - (p.radius - 34.0f) / 165.0f);
-            if (p.radius < 34.0f) { p.radius = 185.0f + rng.nextFloat() * 25.0f; p.angle = rng.nextFloat() * juce::MathConstants<float>::twoPi; }
+            if (p.radius < 34.0f)
+            {
+                p.radius = 185.0f + rng.nextFloat() * 25.0f;
+                p.angle = rng.nextFloat() * juce::MathConstants<float>::twoPi;
+            }
         }
     }
     else if (lastObservedMode == 2)
@@ -959,15 +1062,16 @@ void BlessMiniAudioProcessorEditor::timerCallback()
         if (crackSpawnCooldown > 0.0f) crackSpawnCooldown -= 1.0f / 60.0f;
 
         float signal = std::max (low, high);
-        if (signal > 0.14f && crackSpawnCooldown <= 0.0f)
+        if (signal > 0.13f && crackSpawnCooldown <= 0.0f)
         {
-            crackSpawnCooldown = 0.18f;
+            crackSpawnCooldown = 0.14f;
+            int triggered = 0;
             for (auto& br : glassCracks)
             {
                 if (br.targetReveal < 1.0f)
                 {
-                    br.targetReveal = juce::jmin (1.0f, br.targetReveal + 0.28f + modeSpec * 0.25f);
-                    break;
+                    br.targetReveal = juce::jmin (1.0f, br.targetReveal + 0.32f + modeSpec * 0.28f);
+                    if (++triggered >= 2) break;
                 }
             }
         }
@@ -975,14 +1079,14 @@ void BlessMiniAudioProcessorEditor::timerCallback()
         float totalCrackOpen = 0.0f;
         for (auto& br : glassCracks)
         {
-            br.revealProgress += (br.targetReveal - br.revealProgress) * 0.065f;
+            br.revealProgress += (br.targetReveal - br.revealProgress) * 0.075f;
             totalCrackOpen += br.revealProgress;
 
-            if (br.leaksWater && br.revealProgress > 0.30f && waterStreams.size() < 75 && rng.nextFloat() < (0.14f + modeSpec * 0.22f))
+            if (br.leaksWater && br.revealProgress > 0.28f && waterStreams.size() < 85 && rng.nextFloat() < (0.12f + modeSpec * 0.20f))
             {
                 int maxIdx = juce::jlimit (1, (int) br.points.size() - 1, (int) (br.revealProgress * (float) (br.points.size() - 1)));
                 auto pt = br.points[rng.nextInt (maxIdx + 1)];
-                waterStreams.push_back ({ pt.x, pt.y, 0.004f + rng.nextFloat() * 0.007f, 1.8f + rng.nextFloat() * 2.2f, 10.0f + rng.nextFloat() * 14.0f, 0.85f });
+                waterStreams.push_back ({ pt.x, pt.y, 0.004f + rng.nextFloat() * 0.007f, 1.7f + rng.nextFloat() * 2.0f, 10.0f + rng.nextFloat() * 14.0f, 0.85f });
             }
         }
 
@@ -1014,13 +1118,18 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
     float modeSpec = (float) knobFx.getValue();
     float topH = isMiniMode ? 0.0f : 86.0f, botH = isMiniMode ? 0.0f : 122.0f, visH = h - topH - botH, cx = w * 0.5f, cy = topH + visH * 0.5f;
 
+    // Proportional scale factor for resizable Mini mode as well as Full mode
+    float minDim = juce::jmin (w, visH);
+    float responsiveFactor = isMiniMode ? (minDim / 230.0f) : 1.0f;
+
     for (const auto& m : ambientMotes)
     {
         g.setColour (theme.accentPrimary.withAlpha (0.14f + smoothHigh * 0.14f));
         g.fillEllipse (m.x * w, topH + m.y * visH, m.size, m.size);
     }
 
-    float ease = 1.0f - std::pow (1.0f - modeTransitionAnim, 3.0f), scale = (isMiniMode ? 0.52f : 1.0f) * (0.82f + 0.18f * ease);
+    float ease = 1.0f - std::pow (1.0f - modeTransitionAnim, 3.0f);
+    float scale = (isMiniMode ? (0.68f * responsiveFactor) : 1.0f) * (0.84f + 0.16f * ease);
 
     if (lastObservedMode == 0)
     {
@@ -1031,7 +1140,7 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
         {
             juce::Path drawPath; drawPath.startNewSubPath (customStrokePoints[0]);
             for (size_t i = 1; i < customStrokePoints.size(); ++i) drawPath.lineTo (customStrokePoints[i]);
-            g.setColour (theme.accentPrimary); g.strokePath (drawPath, juce::PathStrokeType (2.4f));
+            g.setColour (theme.accentPrimary); g.strokePath (drawPath, juce::PathStrokeType (2.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         }
 
         float glowR = (38.0f + smoothLow * 42.0f + modeSpec * 48.0f) * scale;
@@ -1075,100 +1184,107 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
     }
     else if (lastObservedMode == 1)
     {
+        // Smooth floating Singularity with soft, rounded glowing orbs & smooth curved trails
         juce::Colour cCore = juce::Colours::white, cRim = juce::Colour::fromRGB (200, 205, 215), cOuter = juce::Colour::fromRGB (110, 115, 128);
         if (singularityPalette == 1)      { cCore = juce::Colour::fromRGB (255, 225, 242); cRim = juce::Colour::fromRGB (255, 130, 195); cOuter = juce::Colour::fromRGB (165, 45, 110); }
         else if (singularityPalette == 2) { cCore = juce::Colour::fromRGB (220, 245, 255); cRim = juce::Colour::fromRGB (95, 185, 255);  cOuter = juce::Colour::fromRGB (35, 95, 190); }
+        else if (singularityPalette == 3) { cCore = juce::Colour::fromRGB (240, 220, 255); cRim = juce::Colour::fromRGB (190, 130, 255); cOuter = juce::Colour::fromRGB (95, 45, 175); }
 
+        float bhX = cx + bhOffsetX * scale;
+        float bhY = cy + bhOffsetY * scale;
         float tilt = 0.42f;
-        float holeR = (28.0f + smoothLow * 9.0f) * scale;
+        float holeR = (28.0f + smoothLow * 8.5f) * scale;
 
-        float haloR = (118.0f + smoothLow * 28.0f + modeSpec * 34.0f) * scale;
-        juce::ColourGradient nebula (cRim.withAlpha ((0.28f + modeSpec * 0.25f) * ease), cx, cy,
-                                     juce::Colours::transparentBlack, cx + haloR, cy + haloR * 0.65f, true);
+        float haloR = (122.0f + smoothLow * 26.0f + modeSpec * 32.0f) * scale;
+        juce::ColourGradient nebula (cRim.withAlpha ((0.28f + modeSpec * 0.24f) * ease), bhX, bhY,
+                                     juce::Colours::transparentBlack, bhX + haloR, bhY + haloR * 0.65f, true);
         nebula.addColour (0.45, cOuter.withAlpha (0.16f * ease));
         g.setGradientFill (nebula);
-        g.fillEllipse (cx - haloR, cy - haloR * 0.72f, haloR * 2.0f, haloR * 1.44f);
+        g.fillEllipse (bhX - haloR, bhY - haloR * 0.74f, haloR * 2.0f, haloR * 1.48f);
 
         for (int ring = 0; ring < 2; ++ring)
         {
             float lR = holeR * (1.28f + ring * 0.34f);
-            g.setColour (cRim.withAlpha ((0.22f - ring * 0.08f) * ease));
-            g.drawEllipse (cx - lR, cy - lR, lR * 2.0f, lR * 2.0f, 1.4f);
+            g.setColour (cRim.withAlpha ((0.20f - ring * 0.07f) * ease));
+            g.drawEllipse (bhX - lR, bhY - lR, lR * 2.0f, lR * 2.0f, 1.5f);
         }
 
-        for (const auto& p : vortexParticles)
+        auto drawRoundedParticle = [&] (const VortexParticle& p, bool frontHalf)
         {
             float r = p.radius * scale;
             float yScale = (p.layer == 2) ? 0.85f : tilt;
-            float x2 = cx + std::cos (p.angle) * r;
-            float y2 = cy + std::sin (p.angle) * r * yScale;
-            if (std::sin (p.angle) >= 0.0f && p.layer != 2) continue;
+            float sSin = std::sin (p.angle);
+            if (! frontHalf && (sSin >= 0.0f && p.layer != 2)) return;
+            if (frontHalf && (sSin < 0.0f && p.layer != 2)) return;
 
-            float prevA = p.angle - p.trailLen;
-            float x1 = cx + std::cos (prevA) * r;
-            float y1 = cy + std::sin (prevA) * r * yScale;
+            float x2 = bhX + std::cos (p.angle) * r;
+            float y2 = bhY + sSin * r * yScale;
+            float prevA = p.angle - p.trailLen * (frontHalf ? 1.15f : 0.95f);
+            float midA  = p.angle - p.trailLen * 0.55f;
+            float x1 = bhX + std::cos (prevA) * r;
+            float y1 = bhY + std::sin (prevA) * r * yScale;
+            float xm = bhX + std::cos (midA) * r;
+            float ym = bhY + std::sin (midA) * r * yScale;
+
             auto pCol = cOuter.interpolatedWith (cRim, p.heat).interpolatedWith (cCore, p.heat * p.heat);
-            g.setColour (pCol.withAlpha ((0.26f + p.heat * 0.58f) * ease));
-            g.drawLine (x1, y1, x2, y2, p.size * scale);
-        }
+            float pRad = p.size * scale * (frontHalf ? 0.85f : 0.72f);
+
+            // Curved trail with rounded end caps (no sharp square edges)
+            juce::Path trail;
+            trail.startNewSubPath (x1, y1);
+            trail.quadraticTo (xm, ym, x2, y2);
+            g.setColour (pCol.withAlpha ((frontHalf ? 0.30f : 0.20f) + p.heat * 0.42f) * ease);
+            g.strokePath (trail, juce::PathStrokeType (pRad * 1.45f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+            // Soft glowing circular orb head
+            float haloSize = pRad * 2.6f;
+            g.setColour (pCol.withAlpha ((0.22f + p.heat * 0.32f) * ease));
+            g.fillEllipse (x2 - haloSize, y2 - haloSize, haloSize * 2.0f, haloSize * 2.0f);
+
+            g.setColour (cCore.interpolatedWith (pCol, 0.35f).withAlpha ((0.55f + p.heat * 0.42f) * ease));
+            g.fillEllipse (x2 - pRad, y2 - pRad, pRad * 2.0f, pRad * 2.0f);
+        };
+
+        for (const auto& p : vortexParticles) drawRoundedParticle (p, false);
 
         g.setColour (juce::Colours::black);
-        g.fillEllipse (cx - holeR, cy - holeR, holeR * 2.0f, holeR * 2.0f);
+        g.fillEllipse (bhX - holeR, bhY - holeR, holeR * 2.0f, holeR * 2.0f);
 
         float photonR = holeR * 1.06f;
-        g.setColour (cRim.withAlpha (0.45f * ease));
-        g.drawEllipse (cx - photonR - 1.5f, cy - photonR - 1.5f, (photonR + 1.5f) * 2.0f, (photonR + 1.5f) * 2.0f, 3.2f);
+        g.setColour (cRim.withAlpha (0.42f * ease));
+        g.drawEllipse (bhX - photonR - 1.5f, bhY - photonR - 1.5f, (photonR + 1.5f) * 2.0f, (photonR + 1.5f) * 2.0f, 3.0f);
         g.setColour (cCore.withAlpha (0.94f * ease));
-        g.drawEllipse (cx - photonR, cy - photonR, photonR * 2.0f, photonR * 2.0f, 1.4f);
+        g.drawEllipse (bhX - photonR, bhY - photonR, photonR * 2.0f, photonR * 2.0f, 1.4f);
 
-        for (const auto& p : vortexParticles)
-        {
-            float r = p.radius * scale;
-            float yScale = (p.layer == 2) ? 0.85f : tilt;
-            if (std::sin (p.angle) < 0.0f && p.layer != 2) continue;
-
-            float x2 = cx + std::cos (p.angle) * r;
-            float y2 = cy + std::sin (p.angle) * r * yScale;
-            float prevA = p.angle - p.trailLen * 1.25f;
-            float x1 = cx + std::cos (prevA) * r;
-            float y1 = cy + std::sin (prevA) * r * yScale;
-
-            auto pCol = cOuter.interpolatedWith (cRim, p.heat).interpolatedWith (cCore, p.heat * p.heat);
-            g.setColour (pCol.withAlpha ((0.35f + p.heat * 0.62f) * ease));
-            g.drawLine (x1, y1, x2, y2, p.size * scale * 1.15f);
-            if (p.heat > 0.68f)
-            {
-                g.setColour (cCore.withAlpha (0.75f * ease));
-                g.fillEllipse (x2 - p.size * 0.6f, y2 - p.size * 0.6f, p.size * 1.2f, p.size * 1.2f);
-            }
-        }
+        for (const auto& p : vortexParticles) drawRoundedParticle (p, true);
     }
     else if (lastObservedMode == 2)
     {
-        float phoneW = (isMiniMode ? 108.0f : 236.0f) * ease;
-        float phoneH = (isMiniMode ? 172.0f : 352.0f) * ease;
-        juce::Rectangle<float> phoneRect (cx - phoneW * 0.5f, cy - phoneH * 0.5f, phoneW, phoneH);
+        float phoneW = (isMiniMode ? (132.0f * responsiveFactor) : 236.0f) * ease;
+        float phoneH = (isMiniMode ? (196.0f * responsiveFactor) : 352.0f) * ease;
+        juce::Rectangle<float> phoneRect (cx - phoneW * 0.5f, cy - phoneH * 0.5f + (isMiniMode ? 8.0f : 0.0f), phoneW, phoneH);
 
         g.setColour (juce::Colours::black.withAlpha (0.70f));
-        g.fillRoundedRectangle (phoneRect.translated (0.0f, 8.0f), 26.0f * scale);
+        g.fillRoundedRectangle (phoneRect.translated (0.0f, 7.0f), 24.0f * scale);
 
         juce::ColourGradient chassisGrad (theme.bgMid1.brighter (0.16f), phoneRect.getX(), phoneRect.getY(),
                                           theme.bgBotRight, phoneRect.getRight(), phoneRect.getBottom(), false);
         g.setGradientFill (chassisGrad);
-        g.fillRoundedRectangle (phoneRect, 24.0f * scale);
+        g.fillRoundedRectangle (phoneRect, 22.0f * scale);
         g.setColour (theme.borderGlow.withAlpha (0.72f));
-        g.drawRoundedRectangle (phoneRect, 24.0f * scale, 1.6f);
+        g.drawRoundedRectangle (phoneRect, 22.0f * scale, 1.5f);
 
-        auto scr = phoneRect.reduced (11.0f * scale, 18.0f * scale);
+        auto scr = phoneRect.reduced (9.0f * scale, 15.0f * scale);
         g.setColour (juce::Colour::fromRGB (10, 11, 14));
-        g.fillRoundedRectangle (scr, 16.0f * scale);
+        g.fillRoundedRectangle (scr, 14.0f * scale);
 
         g.setColour (juce::Colours::black);
-        g.fillRoundedRectangle (cx - 24.0f * scale, scr.getY() + 5.0f * scale, 48.0f * scale, 9.0f * scale, 4.5f * scale);
+        g.fillRoundedRectangle (cx - 20.0f * scale, scr.getY() + 4.0f * scale, 40.0f * scale, 7.0f * scale, 3.5f * scale);
+
+        const char* fxNames[6] = { "1.WALKIE", "2.WATER", "3.VINYL", "4.WALLS", "5.RAIN", "6.AIR" };
 
         if (! isMiniMode)
         {
-            const char* fxNames[6] = { "1.WALKIE", "2.WATER", "3.VINYL", "4.WALLS", "5.RAIN", "6.AIR" };
             auto statusBox = scr.reduced (10.0f, 20.0f).removeFromTop (64.0f);
 
             g.setColour (theme.accentPrimary.withAlpha (0.14f));
@@ -1206,7 +1322,7 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
                 if (i == 0) wPath.startNewSubPath (px, py); else wPath.lineTo (px, py);
             }
             g.setColour (theme.accentPrimary);
-            g.strokePath (wPath, juce::PathStrokeType (1.7f));
+            g.strokePath (wPath, juce::PathStrokeType (1.7f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
             auto gridArea = scr.reduced (10.0f, 14.0f).withTrimmedTop (82.0f);
             float btnW = (gridArea.getWidth() - 10.0f) * 0.5f;
@@ -1233,14 +1349,37 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
         }
         else
         {
-            g.setFont (makeHelveticaGlass (11.0f, true));
+            // Mini Mode Phone: Live Wave Sound + Active Preset Display
+            auto miniScreen = scr.reduced (6.0f * responsiveFactor, 16.0f * responsiveFactor);
+            auto labelBox = miniScreen.removeFromTop (miniScreen.getHeight() * 0.30f);
+            g.setFont (makeHelveticaGlass (juce::jmax (9.0f, 11.0f * responsiveFactor), true));
             g.setColour (theme.accentPrimary);
-            g.drawText ("POCKET", scr.toNearestInt(), juce::Justification::centred, false);
+            g.drawText (fxNames[phoneEffectIndex], labelBox.toNearestInt(), juce::Justification::centred, false);
+
+            auto waveBox = miniScreen.reduced (2.0f, 4.0f);
+            g.setColour (theme.accentPrimary.withAlpha (0.12f));
+            g.fillRoundedRectangle (waveBox, 8.0f);
+            g.setColour (theme.borderGlow.withAlpha (0.35f));
+            g.drawRoundedRectangle (waveBox, 8.0f, 1.0f);
+
+            juce::Path miniWave;
+            int rPos = audioProcessor.scopeWritePos.load (std::memory_order_relaxed);
+            for (int i = 0; i < 64; ++i)
+            {
+                int idx = (rPos - 64 + i + BlessMiniAudioProcessor::scopeSize) % BlessMiniAudioProcessor::scopeSize;
+                float s = juce::jlimit (-1.0f, 1.0f, audioProcessor.waveform[idx].load (std::memory_order_relaxed) * 2.5f);
+                float px = waveBox.getX() + 4.0f + ((float) i / 63.0f) * (waveBox.getWidth() - 8.0f);
+                float py = waveBox.getCentreY() - s * (waveBox.getHeight() * 0.42f);
+                if (i == 0) miniWave.startNewSubPath (px, py); else miniWave.lineTo (px, py);
+            }
+            g.setColour (theme.accentPrimary.withAlpha (0.35f));
+            g.strokePath (miniWave, juce::PathStrokeType (3.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            g.setColour (juce::Colours::white);
+            g.strokePath (miniWave, juce::PathStrokeType (1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         }
     }
     else if (lastObservedMode == 3)
     {
-        // IV. Floral Bloom: Lush greenery meadow & blooming flowers revealing the user's letters
         juce::Colour petalMain = juce::Colours::white, petalRim = juce::Colour::fromRGB (215, 222, 232), letterCol = juce::Colours::white;
         if (bloomColorMode == 1)      { petalMain = juce::Colour::fromRGB (255, 165, 212); petalRim = juce::Colour::fromRGB (255, 220, 238); letterCol = juce::Colour::fromRGB (255, 235, 245); }
         else if (bloomColorMode == 2) { petalMain = juce::Colour::fromRGB (115, 198, 255); petalRim = juce::Colour::fromRGB (205, 236, 255); letterCol = juce::Colour::fromRGB (225, 246, 255); }
@@ -1332,7 +1471,7 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
     }
     else if (lastObservedMode == 4)
     {
-        // V. Cracked Glass & Flowing Water (Soft per-sound fade-out visualizer)
+        // V. Detailed Randomized Cracked Glass & Flowing Water
         juce::Colour waterCol = theme.accentPrimary;
         if (currentTheme == 0) waterCol = juce::Colour::fromRGB (195, 225, 255);
 
@@ -1340,6 +1479,17 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
                                          waterCol.withAlpha (0.07f * ease), w, topH + visH, false);
         g.setGradientFill (glassSheet);
         g.fillRect (0.0f, topH, w, visH);
+
+        // Subtle crystalline stress halos around active impact points
+        for (const auto& imp : crackImpactOrigins)
+        {
+            float ix = imp.x * w, iy = topH + imp.y * visH;
+            float rStar = 18.0f * responsiveFactor;
+            juce::ColourGradient impGlow (juce::Colours::white.withAlpha (0.14f * ease), ix, iy,
+                                          juce::Colours::transparentWhite, ix + rStar, iy + rStar, true);
+            g.setGradientFill (impGlow);
+            g.fillEllipse (ix - rStar, iy - rStar, rStar * 2.0f, rStar * 2.0f);
+        }
 
         for (const auto& br : glassCracks)
         {
@@ -1364,18 +1514,27 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
                 crackPath.lineTo (ix * w, topH + iy * visH);
             }
 
-            juce::Path shadowPath = crackPath;
-            shadowPath.applyTransform (juce::AffineTransform::translation (1.2f, 1.4f));
-            g.setColour (juce::Colours::black.withAlpha (0.65f * ease));
-            g.strokePath (shadowPath, juce::PathStrokeType (br.width * 1.3f, juce::PathStrokeType::mitered, juce::PathStrokeType::rounded));
+            float strokeW = br.width * (isMiniMode ? responsiveFactor : 1.0f);
 
-            g.setColour (juce::Colours::white.withAlpha (0.78f * ease));
-            g.strokePath (crackPath, juce::PathStrokeType (br.width, juce::PathStrokeType::mitered, juce::PathStrokeType::rounded));
+            if (br.depthLevel == 0)
+            {
+                juce::Path shadowPath = crackPath;
+                shadowPath.applyTransform (juce::AffineTransform::translation (1.2f, 1.4f));
+                g.setColour (juce::Colours::black.withAlpha (0.68f * ease));
+                g.strokePath (shadowPath, juce::PathStrokeType (strokeW * 1.35f, juce::PathStrokeType::mitered, juce::PathStrokeType::rounded));
+            }
 
-            juce::Path glintPath = crackPath;
-            glintPath.applyTransform (juce::AffineTransform::translation (-0.9f, -0.7f));
-            g.setColour (waterCol.withAlpha (0.45f * ease));
-            g.strokePath (glintPath, juce::PathStrokeType (0.8f));
+            float alphaMult = (br.depthLevel == 0) ? 0.84f : ((br.depthLevel == 1) ? 0.62f : 0.42f);
+            g.setColour (juce::Colours::white.withAlpha (alphaMult * ease));
+            g.strokePath (crackPath, juce::PathStrokeType (strokeW, juce::PathStrokeType::mitered, juce::PathStrokeType::rounded));
+
+            if (br.depthLevel <= 1)
+            {
+                juce::Path glintPath = crackPath;
+                glintPath.applyTransform (juce::AffineTransform::translation (-0.8f, -0.6f));
+                g.setColour (waterCol.withAlpha (0.42f * ease));
+                g.strokePath (glintPath, juce::PathStrokeType (strokeW * 0.65f));
+            }
         }
 
         for (const auto& ws : waterStreams)
@@ -1429,22 +1588,25 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
         g.setColour (theme.borderGlow.withAlpha (0.42f));
         g.drawRoundedRectangle (topPanel, 16.0f, 1.1f);
 
-        juce::Colour swatchCols[3] = {
+        juce::Colour swatchCols[numThemes] = {
             juce::Colours::white,
             juce::Colour::fromRGB (255, 145, 202),
-            juce::Colour::fromRGB (115, 195, 255)
+            juce::Colour::fromRGB (115, 195, 255),
+            juce::Colour::fromRGB (196, 145, 255),
+            juce::Colour::fromRGB (255, 118, 142),
+            juce::Colour::fromRGB (178, 224, 246)
         };
-        for (int i = 0; i < 3; ++i)
+        for (int i = 0; i < numThemes; ++i)
         {
             auto r = themeSwatchRects[i];
             g.setColour (swatchCols[i]);
             g.fillEllipse (r);
             g.setColour (juce::Colours::white.withAlpha (0.45f));
-            g.fillEllipse (r.reduced (3.0f).withHeight (r.getHeight() * 0.42f));
+            g.fillEllipse (r.reduced (2.5f).withHeight (r.getHeight() * 0.42f));
             if (currentTheme == i)
             {
                 g.setColour (juce::Colours::white);
-                g.drawEllipse (r.expanded (3.0f), 1.5f);
+                g.drawEllipse (r.expanded (2.6f), 1.4f);
             }
         }
 
@@ -1479,6 +1641,11 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
     {
         drawLiquidGlassText (g, "BLESSMINI", { 12.0f, 11.0f, 95.0f, 20.0f },
                              makeHelveticaGlass (12.0f, true), juce::Justification::centredLeft, 0.30f);
+
+        // Subtle liquid-glass resize grip lines in bottom-right corner of Mini mode
+        g.setColour (theme.borderGlow.withAlpha (0.50f));
+        g.drawLine (w - 14.0f, h - 5.0f, w - 5.0f, h - 14.0f, 1.2f);
+        g.drawLine (w - 10.0f, h - 5.0f, w - 5.0f, h - 10.0f, 1.2f);
     }
 
     g.setColour (theme.borderGlow.withAlpha (0.45f));
