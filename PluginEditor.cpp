@@ -19,7 +19,7 @@ static UiThemePalette getPaletteForTheme (int idx)
                  juce::Colour::fromRGB (115, 195, 255), juce::Colour::fromRGB (195, 232, 255), juce::Colour::fromRGB (238, 248, 255), juce::Colour::fromRGB (170, 206, 242), juce::Colour::fromRGB (135, 208, 255) };
     // 0: Primary Black & White Liquid Glass
     return { juce::Colour::fromRGB (26, 26, 30), juce::Colour::fromRGB (44, 44, 50), juce::Colour::fromRGB (16, 16, 19), juce::Colour::fromRGB (8, 8, 10),
-             juce::Colours::white, juce::Colour::fromRGB (195, 198, 206), juce::Colours::fromRGB (250, 250, 254), juce::Colours::fromRGB (185, 188, 196), juce::Colours::white };
+             juce::Colours::white, juce::Colour::fromRGB (195, 198, 206), juce::Colour::fromRGB (250, 250, 254), juce::Colour::fromRGB (185, 188, 196), juce::Colours::white };
 }
 
 static UiThemePalette lerpPalette (const UiThemePalette& a, const UiThemePalette& b, float t)
@@ -1005,6 +1005,7 @@ void BlessMiniAudioProcessorEditor::timerCallback()
 
 void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
 {
+    auto bounds = getLocalBounds().toFloat();
     int iw = getWidth(), ih = getHeight();
     rebuildLiquidGlassChassis (iw, ih);
     g.drawImageAt (cachedChassis, 0, 0);
@@ -1247,14 +1248,12 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
         juce::Colour leafDark  = juce::Colour::fromRGB (24, 62, 46);
         juce::Colour leafLight = juce::Colour::fromRGB (58, 124, 92);
 
-        // Soft botanical meadow glow at the bottom of the stage
         float meadowY = topH + visH;
         juce::ColourGradient meadowMist (leafLight.withAlpha (0.20f * ease), cx, meadowY,
                                          juce::Colours::transparentBlack, cx, meadowY - visH * 0.45f, false);
         g.setGradientFill (meadowMist);
         g.fillRect (0.0f, meadowY - visH * 0.45f, w, visH * 0.45f);
 
-        // Swaying blades of lush greenery along the bottom border
         for (const auto& gb : grassBlades)
         {
             float bx = gb.x * w;
@@ -1267,7 +1266,6 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
             g.strokePath (blade, juce::PathStrokeType (gb.thickness, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         }
 
-        // Render each letter node: delicate green stem + twin leaves + multi-petal blossom + luminous letter core
         for (const auto& fn : floralNodes)
         {
             float px = fn.normX * w;
@@ -1275,7 +1273,6 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
             float prog = fn.bloomProgress;
             float r = fn.size * scale * (0.45f + 0.55f * prog);
 
-            // Delicate emerald stem curving gently below each node
             float stemLen = (14.0f + prog * 10.0f) * scale;
             float sway = std::sin (phase * 0.8f + fn.petalAngle) * 2.2f * prog;
             juce::Path stem;
@@ -1284,7 +1281,6 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
             g.setColour (leafLight.withAlpha ((0.35f + prog * 0.45f) * ease));
             g.strokePath (stem, juce::PathStrokeType (1.4f * scale, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
-            // Twin botanical leaves unfurling from the stem
             for (int side = 0; side < 2; ++side)
             {
                 float lAng = (side == 0 ? fn.leafAngleL : fn.leafAngleR) + std::sin (phase + fn.petalAngle) * 0.08f;
@@ -1299,7 +1295,6 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
                 g.fillPath (leaf);
             }
 
-            // 5-petal flower opening smoothly around the letter point
             int numPetals = 5;
             float openSpread = 0.25f + prog * 0.75f;
             for (int pt = 0; pt < numPetals; ++pt)
@@ -1316,7 +1311,6 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
                 g.drawEllipse (ptx - pr, pty - pr, pr * 2.0f, pr * 2.0f, 0.8f);
             }
 
-            // Luminous liquid-glass letter bud emerging cleanly from the center of the flower
             if (prog > 0.08f)
             {
                 float coreR = r * (0.45f + 0.42f * prog);
@@ -1330,7 +1324,6 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
             }
         }
 
-        // Drifting petals in the breeze
         for (const auto& fp : floatingPetals)
         {
             g.setColour (petalMain.withAlpha (fp.life * 0.72f * ease));
@@ -1341,15 +1334,13 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
     {
         // V. Cracked Glass & Flowing Water (Soft per-sound fade-out visualizer)
         juce::Colour waterCol = theme.accentPrimary;
-        if (currentTheme == 0) waterCol = juce::Colour::fromRGB (195, 225, 255); // Crystal liquid silver-blue
+        if (currentTheme == 0) waterCol = juce::Colour::fromRGB (195, 225, 255);
 
-        // Subtle glass refraction sheen across the screen
         juce::ColourGradient glassSheet (juce::Colours::white.withAlpha (0.04f * ease), 0.0f, topH,
                                          waterCol.withAlpha (0.07f * ease), w, topH + visH, false);
         g.setGradientFill (glassSheet);
         g.fillRect (0.0f, topH, w, visH);
 
-        // Draw gradually spreading cracks with dual specular refraction edges
         for (const auto& br : glassCracks)
         {
             if (br.revealProgress <= 0.01f || br.points.size() < 2) continue;
@@ -1373,24 +1364,20 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
                 crackPath.lineTo (ix * w, topH + iy * visH);
             }
 
-            // Dark shadow fissure
             juce::Path shadowPath = crackPath;
             shadowPath.applyTransform (juce::AffineTransform::translation (1.2f, 1.4f));
             g.setColour (juce::Colours::black.withAlpha (0.65f * ease));
             g.strokePath (shadowPath, juce::PathStrokeType (br.width * 1.3f, juce::PathStrokeType::mitered, juce::PathStrokeType::rounded));
 
-            // Bright crystalline glass fracture edge
             g.setColour (juce::Colours::white.withAlpha (0.78f * ease));
             g.strokePath (crackPath, juce::PathStrokeType (br.width, juce::PathStrokeType::mitered, juce::PathStrokeType::rounded));
 
-            // Secondary prismatic shimmer
             juce::Path glintPath = crackPath;
             glintPath.applyTransform (juce::AffineTransform::translation (-0.9f, -0.7f));
             g.setColour (waterCol.withAlpha (0.45f * ease));
             g.strokePath (glintPath, juce::PathStrokeType (0.8f));
         }
 
-        // Draw water streams pouring out of the cracks
         for (const auto& ws : waterStreams)
         {
             float wx = ws.x * w;
@@ -1404,7 +1391,6 @@ void BlessMiniAudioProcessorEditor::paint (juce::Graphics& g)
             g.fillEllipse (wx - ws.radius, wy - ws.radius, ws.radius * 2.0f, ws.radius * 2.2f);
         }
 
-        // Accumulating rippling liquid pool at the bottom of the screen
         float poolTopY = topH + visH * (1.0f - waterPoolLevel);
         juce::Path waterBody;
         waterBody.startNewSubPath (0.0f, topH + visH);
